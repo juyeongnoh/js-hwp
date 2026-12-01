@@ -56,3 +56,7 @@ tools/
 
 # 한컴 명세 전사본. 저작권 조항상 파생물 배포 불가, 로컬 참고용으로만 둔다.
 docs/spec/reference/
+
+# 한글 자동화 REPL(docs/experiments/scripts/hangul-repl.py)의 명령·결과 파일
+scratch/hangul-cmd.txt
+scratch/hangul-out.txt
