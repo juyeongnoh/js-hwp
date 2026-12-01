@@ -48,6 +48,7 @@ import {
   type InlineItem,
   type Memo,
   type MasterPage,
+  type ColumnDef,
   type LineSegment,
   type Paragraph,
   type RangeTag,
@@ -1183,17 +1184,42 @@ function readPageBorderFill(node: RecordNode): PageBorderFill {
   return fill;
 }
 
+/** 단 정의 첫 UINT16에서 필드로 읽는 bit 0~12(종류, 개수, 방향, 너비 동일). */
+const COLUMN_DEF_KNOWN = 0x1fff;
+
+/**
+ * 표 138. 너비가 다르면(bit 12가 0) 간격 뒤에 너비, 간격, 너비, …, 너비가 UINT16으로 번갈아 온다
+ * (2 × 단 개수 − 1개, 마지막 단의 간격은 없다). 명세의 "단 폭 2×cnt"와 다르고, 값은 32768에 대한 비율이다
+ * (정정 111, E60). 1단도 모델에 남겨 원본 값을 잃지 않는다.
+ */
 function readColumnDefinition(reader: ByteReader, section: Section): void {
   const properties = reader.optionalUint16();
-  const count = bits(properties, 2, 9);
-  if (count <= 1) return;
-  section.columnDef = {
-    count,
+  const columnDef: ColumnDef = {
+    count: bits(properties, 2, 9),
     kind: bits(properties, 0, 1),
     direction: bits(properties, 10, 11),
     sameWidth: bit(properties, 12),
     gap: reader.optionalUint16(),
   };
+  if (!columnDef.sameWidth) {
+    columnDef.columns = Array.from({ length: columnDef.count }, (_, i) => {
+      const width = reader.optionalUint16();
+      return i < columnDef.count - 1
+        ? { width, gap: reader.optionalUint16() }
+        : { width };
+    });
+  }
+  const properties2 = reader.optionalUint16();
+  const style = reader.optionalUint8();
+  const width = reader.optionalUint8();
+  const color = reader.optionalColor();
+  if (style || width || color.r || color.g || color.b || color.unknown)
+    columnDef.separator = { style, width, color };
+  const unknownBits =
+    ((properties & ~COLUMN_DEF_KNOWN) | (properties2 << 16)) >>> 0;
+  if (unknownBits) columnDef.unknownBits = unknownBits;
+  if (reader.hasMore()) columnDef.trailing = reader.rest();
+  section.columnDef = columnDef;
 }
 
 /** 표 속성(표 76)에서 필드로 읽는 bit 0~1(쪽 경계에서 나눔), 2(제목 줄 자동 반복), 3(`noAdjust`). */
@@ -3309,22 +3335,45 @@ function noteShapeBytes(shape: NoteShape): ByteWriter {
 }
 
 function writeColumnDefinition(writer: RecordWriter, section: Section): void {
-  const count = section.columnDef?.count ?? 1;
-  let properties = 0;
-  properties = setBits(properties, 0, 1, section.columnDef?.kind ?? 0);
+  const def = section.columnDef;
+  const count = def?.count ?? 1;
+  if (!Number.isInteger(count) || count < 1 || count > 0xff)
+    throw new HwpFormatError(`단 개수는 1~255여야 합니다: ${count}`);
+  const sameWidth = def?.sameWidth ?? true;
+  const unknownBits = def?.unknownBits ?? 0;
+  let properties = unknownBits & ~COLUMN_DEF_KNOWN & 0xffff;
+  properties = setBits(properties, 0, 1, def?.kind ?? 0);
   properties = setBits(properties, 2, 9, count);
-  properties = setBit(properties, 12, section.columnDef?.sameWidth ?? true);
-  writer.write(
-    SectionTag.CtrlHeader,
-    new ByteWriter()
-      .uint32(writeCtrlId(CtrlId.ColumnDefinition))
-      .uint16(properties)
-      .uint16(section.columnDef?.gap ?? 0)
-      .uint16(0)
-      .uint8(0)
-      .uint8(0)
-      .color(rgb(0, 0, 0)),
-  );
+  properties = setBits(properties, 10, 11, def?.direction ?? 0);
+  properties = setBit(properties, 12, sameWidth);
+
+  const header = new ByteWriter()
+    .uint32(writeCtrlId(CtrlId.ColumnDefinition))
+    .uint16(properties)
+    .hwpUnit16(def?.gap ?? 0);
+  if (!sameWidth) {
+    const columns = def?.columns ?? [];
+    if (columns.length !== count)
+      throw new HwpFormatError(
+        `너비가 다른 단은 단 개수(${count})만큼 너비와 간격이 있어야 합니다: ${columns.length}`,
+      );
+    columns.forEach((column, i) => {
+      header.uint16(column.width);
+      if (i < count - 1) header.uint16(column.gap ?? 0);
+      else if (column.gap)
+        throw new HwpFormatError(
+          `마지막 단의 간격은 파일에 저장되지 않습니다: ${column.gap}`,
+        );
+    });
+  }
+  const separator = def?.separator;
+  header
+    .uint16(unknownBits >>> 16)
+    .uint8(separator?.style ?? 0)
+    .uint8(separator?.width ?? 0)
+    .color(separator?.color ?? rgb(0, 0, 0));
+  if (def?.trailing) header.bytes(def.trailing);
+  writer.write(SectionTag.CtrlHeader, header);
 }
 
 function writeTable(

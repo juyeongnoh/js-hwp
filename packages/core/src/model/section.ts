@@ -51,22 +51,44 @@ export enum ColumnKind {
 }
 
 export enum ColumnDirection {
+  /** 왼쪽부터. */
   Left = 0,
+  /** 오른쪽부터. */
   Right = 1,
+  /** 맞쪽. */
   Both = 2,
 }
 
+/**
+ * 단 정의(표 138, 139). 한글 2024 단 설정 대화상자로 확인했다(정오표 정정 111, E60).
+ */
 export interface ColumnDef {
+  /** 단 개수(속성 bit 2~9). 대화상자는 A4 본문 폭 150mm에서 1~14만 받는다. */
   count: number
   kind: ColumnKind
+  /** 단 방향(bit 10~11): 왼쪽부터, 오른쪽부터, 맞쪽. */
   direction?: ColumnDirection
-  /** 단이 같은 너비일 때 단 사이 간격. */
+  /**
+   * 단 사이 간격(HWPUNIT, HWPX `sameGap`). 너비가 다를 때도 마지막으로 정한 같은 간격이 남는다.
+   */
   gap?: HwpUnit
-  /** 너비가 다른 배치를 위한 단별 명시적 너비와 간격. */
-  columns?: { width: HwpUnit; gap: HwpUnit }[]
+  /** 단 너비 동일하게(bit 12). 끄면 {@link columns}가 있다. */
   sameWidth?: boolean
-  /** 단 사이에 그리는 구분선. */
+  /**
+   * 너비가 다를 때 단마다의 너비와 그 뒤 간격(HWPX `hp:colSz`). **HWPUNIT가 아니라 단 영역 폭을 32768로 본
+   * 비율**이다. 한글은 너비와 간격의 합이 32768이 되게 쓴다. 마지막 단의 간격은 파일에 없어 비워 둔다
+   * (HWPX는 0으로 쓴다).
+   */
+  columns?: { width: number; gap?: number }[]
+  /** 단 구분선. 없으면 종류·굵기·색 모두 0으로 쓴다. */
   separator?: { style: LineStyle; width: number; color: Rgb }
+  /**
+   * 모델이 해석하지 않는 속성 비트: 첫 UINT16의 bit 13~15와 둘째 UINT16(bit 16~31). 한글이 켜는 것은
+   * 보지 못했다. 쓸 때 OR로 합친다.
+   */
+  unknownBits?: number
+  /** 색 뒤의 바이트. 한글이 쓴 레코드에는 없다. 그대로 붙인다. */
+  trailing?: Uint8Array
 }
 
 /**
