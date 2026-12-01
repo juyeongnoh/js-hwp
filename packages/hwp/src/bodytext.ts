@@ -47,6 +47,7 @@ import {
   type HwpDocument,
   type InlineItem,
   type Memo,
+  type MasterPage,
   type LineSegment,
   type Paragraph,
   type RangeTag,
@@ -191,9 +192,16 @@ export function parseSection(doc: HwpDocument, data: Uint8Array): Section {
 
   const section: Section = { pageDef: defaultPageDef(), paragraphs: [] };
   section.paragraphs = readParagraphList(tree, context, section);
-  const lastParagraph = tree
-    .filter((node) => node.tagId === SectionTag.ParaHeader)
-    .at(-1);
+  const paragraphNodes = tree.filter(
+    (node) => node.tagId === SectionTag.ParaHeader,
+  );
+  const firstParagraph = paragraphNodes[0];
+  if (firstParagraph) {
+    const extraMasterPages = readExtraMasterPages(firstParagraph, context);
+    if (extraMasterPages.length > 0)
+      section.extraMasterPages = extraMasterPages;
+  }
+  const lastParagraph = paragraphNodes.at(-1);
   const memos = lastParagraph ? readMemos(lastParagraph, context) : [];
   if (memos.length > 0) section.memos = memos;
   if (section.paragraphs.length === 0) {
@@ -773,6 +781,24 @@ function readParagraphLists(
 }
 
 /**
+ * 구역 첫 문단 아래, 컨트롤 뒤의 LIST_HEADER와 형제 문단. 구역 마지막 쪽·임의의 쪽 바탕쪽이다
+ * (정오표 E59). 메모(MEMO_LIST)가 시작되기 전까지만 읽는다.
+ */
+function readExtraMasterPages(
+  paragraph: RecordNode,
+  context: ParseContext,
+): MasterPage[] {
+  const children = paragraph.children;
+  const memoStart = children.findIndex(
+    (child) => child.tagId === SectionTag.MemoList,
+  );
+  return readParagraphLists(
+    memoStart === -1 ? children : children.slice(0, memoStart),
+    context,
+  ).map((list) => readMasterPage(list, true));
+}
+
+/**
  * 문단 아래의 메모. MEMO_LIST(4B)마다 뒤따르는 LIST_HEADER와 형제 문단이 메모 하나다(정오표 71).
  */
 function readMemos(paragraph: RecordNode, context: ParseContext): Memo[] {
@@ -851,8 +877,14 @@ function readPageHiding(props: number): Control {
   return control;
 }
 
-/** 표 130에서 모델이 이름으로 다루는 비트: 0~5, 8~9, 19, 20~21(정오표 E23, E25, E26). */
-const SECTION_KNOWN = 0x0030033f | (1 << 19);
+/** 표 130에서 모델이 이름으로 다루는 비트: 0~5, 8~9, 19, 20~21, 22(정오표 E23, E25, E26, E57). */
+const SECTION_KNOWN = 0x0030033f | (1 << 19) | (1 << 22);
+/**
+ * 표 130 bit 29~31: 양쪽, 짝수 쪽, 홀수 쪽 바탕쪽이 있다(정오표 E59). `secd` 아래 바탕쪽과 수가 맞을
+ * 때만 {@link MasterPage.kind}로 읽는다.
+ */
+const MASTER_PAGE_BITS = 0xe0000000;
+const MASTER_PAGE_KINDS = ["both", "even", "odd"] as const;
 /** 표 134 bit 0~13. */
 const NOTE_SHAPE_KNOWN = 0x3fff;
 /** 표 136 bit 0~4. */
@@ -893,8 +925,8 @@ function readSectionDefinition(
   if (bit(props, 9)) properties.showFirstPageFillOnly = true;
   if (bit(props, 19)) properties.hideEmptyLines = true;
   properties.pageNumberStart = bits(props, 20, 21);
-  const unknownBits = (props & ~SECTION_KNOWN) >>> 0;
-  if (unknownBits) properties.unknownBits = unknownBits;
+  if (bit(props, 22)) properties.manuscriptRule = true;
+  let unknownBits = (props & ~SECTION_KNOWN) >>> 0;
 
   // 번호 문단 모양은 1부터 센다(정오표 56, 추정). 시작 번호 0은 앞 구역에 이어서다.
   const outlineNumberingId = fromIdRef(numberingRef);
@@ -925,8 +957,100 @@ function readSectionDefinition(
   if (borderFills.length > 0)
     section.pageBorderFills = borderFills.map(readPageBorderFill);
 
-  const masterPages = readParagraphLists(node.children, context);
+  const masterPages = readParagraphLists(node.children, context).map(
+    (list) => readMasterPage(list, false),
+  );
+  const kinds = MASTER_PAGE_KINDS.filter((_, i) => bit(props, 29 + i));
+  if (kinds.length > 0 && kinds.length === masterPages.length) {
+    masterPages.forEach((masterPage, i) => (masterPage.kind = kinds[i]));
+    unknownBits = (unknownBits & ~MASTER_PAGE_BITS) >>> 0;
+  }
+  if (unknownBits) properties.unknownBits = unknownBits;
   if (masterPages.length > 0) section.masterPages = masterPages;
+}
+
+/**
+ * 바탕쪽 LIST_HEADER의 오프셋 18(UINT16)과 22(플래그)를 읽는다. `listTrailing`은 오프셋 8부터라
+ * 각각 `listTrailing[10..11]`, `listTrailing[14]`다(정오표 E59). 오프셋 18은 구역 첫 문단 아래의
+ * 바탕쪽에서만 종류로 읽는다: 3은 마지막 쪽, 4 이상은 쪽 번호 + 3이다.
+ */
+function readMasterPage(
+  list: OpaqueParagraphList,
+  extra: boolean,
+): MasterPage {
+  const masterPage: MasterPage = list;
+  const trailing = list.listTrailing;
+  if (!trailing) return masterPage;
+  if (extra && trailing.length >= 12) {
+    const code = trailing[10]! | (trailing[11]! << 8);
+    if (code === MASTER_PAGE_LAST) masterPage.kind = "lastPage";
+    else if (code > MASTER_PAGE_LAST) {
+      masterPage.kind = "page";
+      masterPage.pageNumber = code - MASTER_PAGE_LAST;
+    }
+  }
+  if (trailing.length >= 15) {
+    if (bit(trailing[14]!, 0)) masterPage.overlap = true;
+    if (bit(trailing[14]!, 1)) masterPage.printOnTop = true;
+  }
+  return masterPage;
+}
+
+/** 바탕쪽 LIST_HEADER 오프셋 18의 "구역 마지막 쪽" 값. 임의의 쪽 n은 n + 3이다(정오표 E59). */
+const MASTER_PAGE_LAST = 3;
+
+/**
+ * {@link readMasterPage}가 읽는 필드를 `listTrailing` 사본에 덮어쓴다. 필드가 없고 원본이 15바이트보다
+ * 짧으면 원본 그대로 둔다. 새로 늘릴 때는 한글이 쓰는 길이(LIST_HEADER 34바이트)를 따른다.
+ */
+function masterPageTrailingBytes(
+  masterPage: MasterPage,
+  extra: boolean,
+): Uint8Array | undefined {
+  const source = masterPage.listTrailing;
+  const code = extra ? masterPageCode(masterPage) : undefined;
+  const hasFields =
+    code !== undefined ||
+    masterPage.overlap === true ||
+    masterPage.printOnTop === true;
+  if (!hasFields && (source?.length ?? 0) < 15) return source;
+  const trailing = new Uint8Array(Math.max(source?.length ?? 0, 26));
+  if (source) trailing.set(source);
+  if (code !== undefined) {
+    trailing[10] = code & 0xff;
+    trailing[11] = code >>> 8;
+  }
+  let flags = setBit(trailing[14]!, 0, masterPage.overlap);
+  flags = setBit(flags, 1, masterPage.printOnTop);
+  trailing[14] = flags;
+  return trailing;
+}
+
+/** 구역 첫 문단 아래 바탕쪽의 오프셋 18 값. 종류가 없으면 원본 바이트를 둔다. */
+function masterPageCode(masterPage: MasterPage): number | undefined {
+  switch (masterPage.kind) {
+    case "lastPage":
+      return MASTER_PAGE_LAST;
+    case "page": {
+      const page = masterPage.pageNumber;
+      if (
+        page === undefined ||
+        !Number.isInteger(page) ||
+        page < 1 ||
+        page > 0xffff - MASTER_PAGE_LAST
+      )
+        throw new HwpFormatError(
+          `임의의 쪽 바탕쪽의 쪽 번호는 1~${0xffff - MASTER_PAGE_LAST}여야 합니다: ${page}`,
+        );
+      return page + MASTER_PAGE_LAST;
+    }
+    case undefined:
+      return undefined;
+    default:
+      throw new HwpFormatError(
+        `구역 첫 문단 아래 바탕쪽은 마지막 쪽이나 임의의 쪽이어야 합니다: ${masterPage.kind}`,
+      );
+  }
 }
 
 /**
@@ -945,12 +1069,14 @@ function readSectionTrailing(properties: SectionProperties): void {
 }
 
 /**
- * {@link readSectionTrailing}이 읽는 필드를 `trailing` 사본에 덮어쓴다. `trailing`이 없으면 `length`
- * 바이트로 만든다. 7바이트보다 짧은 `trailing`은 필드를 쓸 때만 늘린다.
+ * {@link readSectionTrailing}이 읽는 필드와 구역 첫 문단 아래 바탕쪽 수(`trailing[0..1]`, 정오표 E59)를
+ * `trailing` 사본에 덮어쓴다. `trailing`이 없으면 `length` 바이트로 만든다. 짧은 `trailing`은 그 필드를
+ * 쓸 때만 늘린다.
  */
 function sectionTrailingBytes(
   p: SectionProperties,
   length: number,
+  extraMasterPageCount: number,
 ): Uint8Array {
   const source = p.trailing ?? new Uint8Array(length);
   const hasFields =
@@ -958,9 +1084,14 @@ function sectionTrailingBytes(
     (p.textDirection ?? TextDirection.Horizontal) !==
       TextDirection.Horizontal ||
     p.verticalHeaderFooter === true;
-  if (source.length < 7 && !hasFields) return source;
-  const trailing = new Uint8Array(Math.max(source.length, 7));
+  const minLength = hasFields ? 7 : extraMasterPageCount > 0 ? 2 : 0;
+  const trailing = new Uint8Array(Math.max(source.length, minLength));
   trailing.set(source);
+  if (trailing.length >= 2) {
+    trailing[0] = extraMasterPageCount & 0xff;
+    trailing[1] = (extraMasterPageCount >>> 8) & 0xff;
+  }
+  if (trailing.length < 7) return trailing;
   const memoShapeRef = toIdRef(p.memoShapeId, "메모 모양");
   trailing[4] = memoShapeRef & 0xff;
   trailing[5] = memoShapeRef >>> 8;
@@ -2810,6 +2941,11 @@ function writeParagraph(
       writeControl(writer, doc, control, sectionForDefinition);
     }
 
+    // 구역 마지막 쪽·임의의 쪽 바탕쪽은 구역 첫 문단의 컨트롤 뒤에 둔다(정오표 E59).
+    for (const masterPage of sectionForDefinition?.extraMasterPages ?? []) {
+      writeMasterPage(writer, doc, masterPage, true);
+    }
+
     // 한글은 메모를 컨트롤 뒤에 둔다(정오표 71).
     for (const memo of memos ?? []) {
       writer.write(SectionTag.MemoList, new ByteWriter().uint32(memo.id));
@@ -3017,6 +3153,17 @@ function writeSectionDefinition(
   props = setBit(props, 9, p.showFirstPageFillOnly);
   props = setBit(props, 19, p.hideEmptyLines);
   props = setBits(props, 20, 21, p.pageNumberStart ?? PageNumberStart.Continue);
+  props = setBit(props, 22, p.manuscriptRule);
+  for (const masterPage of section.masterPages ?? []) {
+    const index = MASTER_PAGE_KINDS.indexOf(
+      masterPage.kind as (typeof MASTER_PAGE_KINDS)[number],
+    );
+    if (index !== -1) props = setBit(props, 29 + index, true);
+    else if (masterPage.kind !== undefined)
+      throw new HwpFormatError(
+        `구역 정의 아래 바탕쪽은 양쪽, 짝수 쪽, 홀수 쪽이어야 합니다: ${masterPage.kind}`,
+      );
+  }
 
   const version = versionNumber(doc.version);
   const header = new ByteWriter()
@@ -3035,7 +3182,13 @@ function writeSectionDefinition(
   if (p.language !== undefined || version >= 0x05000105)
     header.uint16(p.language ?? 0);
   // 새 구역의 끝 바이트는 한글이 저장한 길이를 따른다: 5.0.4.0 이상 17B, 그 전 8B(정오표 55).
-  header.bytes(sectionTrailingBytes(p, version >= 0x05000400 ? 17 : 8));
+  header.bytes(
+    sectionTrailingBytes(
+      p,
+      version >= 0x05000400 ? 17 : 8,
+      section.extraMasterPages?.length ?? 0,
+    ),
+  );
 
   writer.nested(SectionTag.CtrlHeader, header, () => {
     const { pageDef } = section;
@@ -3085,9 +3238,19 @@ function writeSectionDefinition(
     }
 
     for (const masterPage of section.masterPages ?? []) {
-      writeNestedParagraphs(writer, doc, masterPage);
+      writeMasterPage(writer, doc, masterPage, false);
     }
   });
+}
+
+function writeMasterPage(
+  writer: RecordWriter,
+  doc: HwpDocument,
+  masterPage: MasterPage,
+  extra: boolean,
+): void {
+  const listTrailing = masterPageTrailingBytes(masterPage, extra);
+  writeNestedParagraphs(writer, doc, { ...masterPage, listTrailing });
 }
 
 /** 새 구역의 쪽 테두리/배경. 이전 쓰기 코드의 값 그대로다. */
