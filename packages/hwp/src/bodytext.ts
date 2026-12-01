@@ -542,6 +542,8 @@ function readControl(
       };
       const unknownBits = (props & ~0x3) >>> 0;
       if (unknownBits) control.unknownBits = unknownBits;
+      // 속성 뒤 UINT32는 HWPX `id`다(정정 112, E61).
+      if (reader.hasMore(4)) control.id = reader.uint32();
       if (reader.hasMore()) control.trailing = reader.rest();
       return control;
     }
@@ -3037,6 +3039,7 @@ function writeControl(
         .uint32(
           setBits((control.unknownBits ?? 0) & ~0x3, 0, 1, control.applyTo),
         );
+      if (control.id !== undefined) header.uint32(control.id);
       if (control.trailing) header.bytes(control.trailing);
       writer.nested(SectionTag.CtrlHeader, header, () => {
         writeNestedParagraphs(writer, doc, control);

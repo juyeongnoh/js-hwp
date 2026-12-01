@@ -69,6 +69,7 @@ import {
   pt,
   toHalfHwpUnit,
 } from "./model/units.js";
+import { walkControls } from "./ops.js";
 import { Resources } from "./resources.js";
 import {
   applyParagraphStyle,
@@ -1028,7 +1029,17 @@ export class DocumentBuilder {
       this.#paraShapeId,
     );
     const first = this.#section.paragraphs[0];
-    const control: InlineItem = { type, applyTo: 0, paragraphs: [paragraph] };
+    // 한글처럼 문서 전체에서 1부터 이어지는 id를 매긴다(정오표 E61).
+    let lastId = 0;
+    for (const c of walkControls(this.#doc))
+      if ((c.type === "header" || c.type === "footer") && c.id !== undefined)
+        lastId = Math.max(lastId, c.id);
+    const control: InlineItem = {
+      type,
+      applyTo: 0,
+      id: lastId + 1,
+      paragraphs: [paragraph],
+    };
     if (first) {
       const run = first.runs[0];
       if (run) run.items.unshift(control);

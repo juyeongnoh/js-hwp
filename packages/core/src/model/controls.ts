@@ -1051,22 +1051,40 @@ export interface EquationControl {
 // 주석, 머리말, 꼬리말
 // ---------------------------------------------------------------------------
 
+/** 머리말/꼬리말 대화상자의 "위치"(표 141 bit 0~1, HWPX `applyPageType`). 한글로 확인했다(정오표 E61). */
 export enum HeaderFooterApplyTo {
+  /** 양쪽. */
   Both = 0,
+  /** 짝수 쪽. */
   Even = 1,
+  /** 홀수 쪽. */
   Odd = 2,
 }
 
+/**
+ * 머리말/꼬리말(표 140, 141). 한글은 CTRL_HEADER에 속성과 id를 쓰고, 명세 표 140의 텍스트 영역 폭·높이와
+ * 참조 바이트는 LIST_HEADER 8바이트 뒤(`listTrailing`)에 쓴다(정오표 정정 112, E61).
+ */
 export interface HeaderFooterControl extends ParagraphList {
   type: "header" | "footer";
   applyTo: HeaderFooterApplyTo;
-  /** 속성(표 141)에서 모델이 해석하지 않는 비트(bit 2 이상). 한글은 쓰레기 값을 쓰기도 한다. */
+  /**
+   * 속성(표 141)에서 모델이 해석하지 않는 비트(bit 2 이상). 한글 2024는 0을 쓰지만, 저장소의 다른 파일에는
+   * 쓰레기 값으로 보이는 비트가 있다.
+   */
   unknownBits?: number;
-  /** CTRL_HEADER에서 속성 뒤의 바이트. 한글은 4바이트를 더 쓴다. */
+  /**
+   * 속성 뒤 UINT32. 명세에 없고 HWPX `hp:header`·`hp:footer`의 `id`다. 한글은 만든 순서대로 1부터 매기고
+   * 구역을 넘어 문서 전체에서 이어진다(E61). 없으면 쓰지 않는다.
+   */
+  id?: number;
+  /** CTRL_HEADER에서 {@link id} 뒤의 바이트. 한글이 쓴 레코드에는 없다. 그대로 붙인다. */
   trailing?: Uint8Array;
   /**
-   * LIST_HEADER에서 문단 리스트 헤더 8바이트 뒤의 바이트. 텍스트 영역 폭·높이 등(표 140)으로
-   * 보이지만 해석하지 않고 그대로 붙인다. 없으면 8바이트만 쓴다.
+   * LIST_HEADER에서 문단 리스트 헤더 8바이트 뒤의 바이트(한글은 26B). 앞에서부터 텍스트 영역 폭(HWPUNIT,
+   * 용지 폭 − 왼쪽·오른쪽 여백), 높이(HWPUNIT, 머리말 또는 꼬리말 여백), 텍스트·번호 참조 BYTE 2개이고
+   * HWPX `textWidth`, `textHeight`, `hasTextRef`, `hasNumRef`와 같다(E61). 한글은 편집 용지를 바꾸면 폭·높이를
+   * 다시 계산하므로 모델 필드로 두지 않고 그대로 붙인다. 없으면 8바이트만 쓴다.
    */
   listTrailing?: Uint8Array;
 }
