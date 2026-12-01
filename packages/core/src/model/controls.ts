@@ -1292,67 +1292,150 @@ export interface BookmarkControl {
 // 필드
 // ---------------------------------------------------------------------------
 
+/**
+ * 필드 종류. 명세 표 128 「필드 컨트롤 ID」의 순서와 같다. 종류는 문단 텍스트의 필드 시작 문자(0x03) 뒤
+ * ctrlId(HWPX `fieldid`)로 정한다. CTRL_HEADER의 ctrlId는 메모와 교정 부호에서 `%unk`라 종류를 가리지
+ * 못한다(정오표 71, 정정 120).
+ */
 export enum FieldKind {
+  /** `%unk`. */
   Unknown = 0,
+  /** `%dte` 현재 날짜/시간(날짜 코드). */
   Date = 1,
+  /** `%ddt` 문서 날짜/시간(필드 입력의 "작성한 날짜"). */
   DocDate = 2,
+  /** `%pat` 파일 이름/경로. */
   Path = 3,
+  /** `%bmk` 블록 책갈피. */
   Bookmark = 4,
+  /** `%mmg` 메일 머지. */
   MailMerge = 5,
+  /** `%xrf` 상호 참조. */
   CrossRef = 6,
+  /** `%fmu` 표 계산식. */
   Formula = 7,
+  /** `%clk` 누름틀. */
   ClickHere = 8,
+  /** `%smr` 문서 요약. */
   Summary = 9,
+  /** `%usr` 사용자 정보. */
   UserInfo = 10,
+  /** `%hlk` 하이퍼링크. */
   HyperLink = 11,
+  /** `%sig` 교정 부호: 넣음표, 띄움표, 부호 넣음표, 줄 바꿈표, 줄 비움표. */
   RevisionSign = 12,
+  /** `%%*d` 교정 부호: 지움표. */
   RevisionDelete = 13,
+  /** `%%*a` 교정 부호: 붙임표. */
   RevisionAttach = 14,
+  /** `%%*C` 교정 부호: 뺌표. */
   RevisionClipping = 15,
-  RevisionThought = 16,
-  RevisionPersonalComment = 17,
-  RevisionSplitParagraph = 18,
-  RevisionChangeParagraph = 19,
-  RevisionHyperLink = 20,
-  RevisionLineHyperLink = 21,
-  Memo = 22,
-  PrivateInfoSecurity = 23,
-  TableOfContents = 24,
+  /** `%%*S` 교정 부호: 톱니표. */
+  RevisionSawtooth = 16,
+  /** `%%*T` 교정 부호: 생각표. */
+  RevisionThinking = 17,
+  /** `%%*P` 교정 부호: 칭찬표. */
+  RevisionPraise = 18,
+  /** `%%*L` 교정 부호: 줄표. */
+  RevisionLine = 19,
+  /** `%%*c` 교정 부호: 고침표. */
+  RevisionSimpleChange = 20,
+  /** `%%*h` 교정 부호 하이퍼링크. 한글 2024 교정 부호 대화상자의 20가지는 만들지 않는다. */
+  RevisionHyperLink = 21,
+  /** `%%*A` 교정 부호: 줄 붙임표. */
+  RevisionLineAttach = 22,
+  /** `%%*i` 교정 부호: 줄 이음표. 필드가 문단 경계를 넘는다. */
+  RevisionLineLink = 23,
+  /** `%%*t` 교정 부호: 줄 서로 바꿈표. 필드가 문단 경계를 넘는다. */
+  RevisionLineTransfer = 24,
+  /** `%%*r` 교정 부호: 오른 자리 옮김표. */
+  RevisionRightMove = 25,
+  /** `%%*l` 교정 부호: 왼 자리 옮김표. */
+  RevisionLeftMove = 26,
+  /** `%%*n` 교정 부호: 자리 바꿈표. */
+  RevisionTransfer = 27,
+  /** `%%*e` 교정 부호 단순 넣기. 한글 2024 교정 부호 대화상자의 20가지는 만들지 않는다. */
+  RevisionSimpleInsert = 28,
+  /** `%spl` 줄 서로 바꿈표가 둘째 문단 맨 앞에 함께 만드는 빈 필드. */
+  RevisionSplit = 29,
+  /** `%%mr` 교정 부호: 메모 고침표. 메모가 함께 생긴다. */
+  RevisionChange = 30,
+  /** `%%me` 메모. */
+  Memo = 31,
+  /** `%cpr` 개인 정보 보호. */
+  PrivateInfoSecurity = 32,
+  /** `%toc` 차례. */
+  TableOfContents = 33,
 }
+
+/** 하이퍼링크 필드 업데이트 때 글자 속성 업데이트 종류(표 153 bit 11~14). 비트 플래그다. */
+export const HyperlinkUpdateKind = {
+  /** 열어보지 않은 링크. */
+  NotVisited: 0x1,
+  /** 열어본 링크. 한글에서 링크로 이동하면 이 값만 남는다. */
+  Visited: 0x2,
+  /** 링크 생성. 한글이 새로 넣은 하이퍼링크는 `NotVisited | Created`(5)다. */
+  Created: 0x4,
+} as const;
 
 /**
  * 필드는 텍스트 구간에 걸쳐 있다. 바이너리 포맷에서는 `fieldBegin` /
  * `fieldEnd` 제어 문자 쌍이고, HWPX도 같은 방식으로 모델링한다. 이 모델은
  * 왕복이 정확하도록 쌍을 유지하지만, 빌더 API는 둘을 한꺼번에 내보내는
  * 편의 기능을 제공한다.
+ *
+ * 필드 시작 CTRL_HEADER(표 152)는 속성, 기타 속성, 명령, 고유 아이디 뒤에 명세에 없는 UINT32(`zOrder`)가
+ * 더 있다(정정 120). 이보다 짧은 레코드는 `unknown` 컨트롤로 원본을 보존한다.
  */
 export interface FieldBeginControl {
   type: "fieldBegin";
   fieldKind: FieldKind;
   /** 이것과 짝인 `fieldEnd`를 잇는 안정적인 id. */
   id: number;
+  /**
+   * 필드 이름. 누름틀의 "필드 이름"과 블록 책갈피의 이름이고, CTRL_DATA의 이름 파라미터 셋(정정 115와 같은
+   * 형식)에 있다. HWPX `name`이다. 없으면 CTRL_DATA를 쓰지 않는다.
+   */
   name?: string;
-  /** 필드 명령 문자열. 예: 하이퍼링크의 URL. */
+  /** 필드 명령 문자열(각 필드 종류의 고유 정보). 예: 하이퍼링크의 `URL;1;0;0;`, 문서 요약의 `$author`. */
   command?: string;
+  /** 문서 안 고유 아이디(UINT32, HWPX `id`). 없으면 0을 쓰고, 한글은 다시 저장할 때 새 값을 매긴다. */
   instanceId?: number;
-  /** 읽기 전용 상태에서도 수정할 수 있다(표 155 bit 0). */
+  /** 읽기 전용 상태에서도 수정할 수 있다(표 153 bit 0, HWPX `editable`). */
   editable?: boolean;
-  /** 필드 내용이 수정됐다(표 155 bit 15). */
+  /** 필드 내용이 수정됐다(표 153 bit 15, HWPX `dirty`). */
   dirty?: boolean;
   /**
-   * CTRL_HEADER의 ctrlId. 없으면 `fieldKind`로 정한다. 한글은 메모 필드의 CTRL_HEADER에
-   * `%unk`를 쓰고 문단 텍스트에는 `%%me`를 쓴다(정오표 71).
+   * 하이퍼링크 필드 업데이트 때 글자 속성 업데이트 종류(표 153 bit 11~14). {@link HyperlinkUpdateKind}의
+   * 비트를 합친 0~15 값이다.
+   */
+  hyperlinkUpdate?: number;
+  /**
+   * CTRL_HEADER의 ctrlId가 종류의 기본값과 다를 때만 둔다. 기본값은 메모와 교정 부호에서 `%unk`, 나머지는
+   * 종류의 ctrlId다(정오표 71, 정정 120).
    */
   ctrlId?: string;
-  /** 속성(표 155)에서 모델이 해석하지 않는 비트. 쓸 때 OR로 합친다. */
+  /** 속성(표 153)에서 모델이 해석하지 않는 비트. 한글은 그대로 둔다. 쓸 때 OR로 합친다. */
   unknownBits?: number;
-  /** 기타 속성 1바이트. */
+  /**
+   * 기타 속성 1바이트(HWPX `Prop` 파라미터). 없으면 한글이 그 종류에 쓰는 값을 쓴다: 누름틀 9, 블록 책갈피
+   * 2, 하이퍼링크·상호 참조·메모·교정 부호 0, 나머지 8(정정 120).
+   */
   extraProperties?: number;
-  /** 고유 아이디 뒤의 바이트. 메모 필드는 MEMO_LIST의 메모 번호(UINT32)를 둔다(정오표 71). */
+  /**
+   * 고유 아이디 뒤의 UINT32(HWPX `zorder`). 메모와 교정 부호는 메모 번호와 같은 1부터의 번호이고 나머지는
+   * 0이다(HWPX에서는 −1). 없으면 0을 쓴다.
+   */
+  zOrder?: number;
+  /** `zOrder` 뒤의 바이트. 한글은 다시 저장할 때 버린다. 그대로 붙인다. */
   trailing?: Uint8Array;
-  /** CTRL_HEADER 아래의 CTRL_DATA 페이로드. 쓸 때 그대로 둔다. */
+  /** CTRL_DATA가 이름 하나만 담은 파라미터 셋으로 읽히지 않을 때 그 페이로드 전체. 있으면 그대로 쓴다. */
   ctrlData?: Uint8Array;
-  /** 문단 텍스트에서 필드 시작 문자 뒤의 코드 단위 6개. 없으면 ctrlId와 0으로 채운다. */
+  /** CTRL_DATA에서 이름 아이템 뒤의 바이트. 그대로 붙인다. */
+  ctrlDataTrailing?: Uint8Array;
+  /**
+   * 문단 텍스트에서 필드 시작 문자 뒤의 코드 단위 6개. 종류의 ctrlId와 0 넷이라는 기본값과 다를 때만 둔다.
+   */
   textData?: number[];
 }
 
@@ -1511,6 +1594,11 @@ export interface UnknownControl {
   childRecords?: RawChildRecord[];
   /** 텍스트에서 이 컨트롤을 가리키는 제어 문자. 없으면 11(그리기 개체)로 쓴다. */
   charCode?: number;
+  /**
+   * 문단 텍스트에서 제어 문자 뒤의 코드 단위 6개. ctrlId와 0 넷이라는 기본값과 다를 때만 둔다. 예: 필드
+   * 시작 레코드가 짧아 이 컨트롤로 둔 메모 필드는 텍스트 쪽 ctrlId가 `%%me`다.
+   */
+  textData?: number[];
   placement?: ObjectPlacement;
   /**
    * 그리기 개체(`gso `)의 SHAPE_COMPONENT. 있으면 캡션 다음, `childRecords` 앞에 CTRL_HEADER의
@@ -1559,6 +1647,11 @@ export interface PageBreakItem {
 export interface SpecialCharItem {
   type: "specialChar";
   char: "nbsp" | "fixedWidthSpace" | "hyphen" | "titleMark";
+  /**
+   * `titleMark`(0x08, 제목 차례 표시)의 문자 뒤 코드 단위 6개. 한글 2024는 바이트로 `titM`과 0을 쓴다(E64).
+   * 이 기본값과 다를 때만 둔다.
+   */
+  textData?: number[];
 }
 
 export type Control =

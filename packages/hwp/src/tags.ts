@@ -129,18 +129,38 @@ export const CtrlId = {
   Dutmal: "tdut",
   /** 숨은 설명. */
   HiddenComment: "tcmt",
-  /** 필드 컨트롤: 누름틀, 하이퍼링크, 메일 머지, 수식 등. */
-  FieldClickHere: "%clk",
-  FieldHyperlink: "%hlk",
+  /** 필드 컨트롤 ID(표 128). 메모와 교정 부호의 CTRL_HEADER는 `%unk`이고 종류는 문단 텍스트 쪽에 있다. */
+  FieldUnknown: "%unk",
+  FieldDate: "%dte",
+  FieldDocDate: "%ddt",
+  FieldPath: "%pat",
+  FieldBookmark: "%bmk",
   FieldMailMerge: "%mmg",
   FieldCrossRef: "%xrf",
   FieldFormula: "%fmu",
-  FieldPath: "%pat",
-  FieldBookmark: "%bmk",
+  FieldClickHere: "%clk",
   FieldSummary: "%smr",
   FieldUserInfo: "%usr",
-  FieldDate: "%dte",
-  FieldDocDate: "%ddt",
+  FieldHyperlink: "%hlk",
+  FieldRevisionSign: "%sig",
+  FieldRevisionDelete: "%%*d",
+  FieldRevisionAttach: "%%*a",
+  FieldRevisionClipping: "%%*C",
+  FieldRevisionSawtooth: "%%*S",
+  FieldRevisionThinking: "%%*T",
+  FieldRevisionPraise: "%%*P",
+  FieldRevisionLine: "%%*L",
+  FieldRevisionSimpleChange: "%%*c",
+  FieldRevisionHyperlink: "%%*h",
+  FieldRevisionLineAttach: "%%*A",
+  FieldRevisionLineLink: "%%*i",
+  FieldRevisionLineTransfer: "%%*t",
+  FieldRevisionRightMove: "%%*r",
+  FieldRevisionLeftMove: "%%*l",
+  FieldRevisionTransfer: "%%*n",
+  FieldRevisionSimpleInsert: "%%*e",
+  FieldRevisionSplit: "%spl",
+  FieldRevisionChange: "%%mr",
   FieldMemo: "%%me",
   FieldPrivateInfo: "%cpr",
   FieldTableOfContents: "%toc",
@@ -163,3 +183,24 @@ export const EXTENDED_CTRL_IDS = new Set<string>([
   CtrlId.DrawingObject,
   CtrlId.Equation,
 ]);
+
+/** 네 글자 컨트롤 id를 읽으면서 디스크상 바이트 역순을 되돌린다. */
+export function readCtrlId(value: number): string {
+  return (
+    String.fromCharCode((value >>> 24) & 0xff) +
+    String.fromCharCode((value >>> 16) & 0xff) +
+    String.fromCharCode((value >>> 8) & 0xff) +
+    String.fromCharCode(value & 0xff)
+  );
+}
+
+export function writeCtrlId(id: string): number {
+  const padded = id.padEnd(4, " ");
+  return (
+    ((padded.charCodeAt(0) << 24) |
+      (padded.charCodeAt(1) << 16) |
+      (padded.charCodeAt(2) << 8) |
+      padded.charCodeAt(3)) >>>
+    0
+  );
+}

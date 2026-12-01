@@ -35,10 +35,12 @@ describe('메모 (정오표 71)', () => {
 
   it('본문의 메모 자리를 메모 필드로 읽는다', () => {
     const begin = doc.sections[0]!.paragraphs[0]!.runs.flatMap((r) => r.items).find((i) => i.type === 'fieldBegin')
-    expect(begin).toMatchObject({ fieldKind: FieldKind.Memo, ctrlId: '%unk', editable: true, dirty: true })
+    // CTRL_HEADER의 `%unk`는 메모의 기본값이라 두지 않는다. 고유 아이디 뒤 UINT32는 zorder(메모 번호)다.
+    expect(begin).toMatchObject({ fieldKind: FieldKind.Memo, editable: true, dirty: true, zOrder: 1 })
     if (begin?.type !== 'fieldBegin') return
+    expect(begin.ctrlId).toBeUndefined()
+    expect(begin.trailing).toBeUndefined()
     expect(begin.command).toMatch(/^MEMO\//)
-    expect([...begin.trailing!]).toEqual([1, 0, 0, 0])
   })
 
   it.each(files)('%s의 구역 스트림을 바이트 그대로 다시 쓴다', (file) => {
@@ -56,7 +58,10 @@ describe('필드 CTRL_HEADER (표 154)', () => {
     const field = records.find((r) => r.tagId === SectionTag.CtrlHeader && Buffer.from(r.payload.subarray(0, 4)).toString('latin1') === 'klh%')!
     expect(records.some((r) => r.tagId === SectionTag.CtrlData)).toBe(false)
     const command = 'https://hancom.com;;0;;'
-    expect(field.payload.length).toBe(4 + 4 + 1 + 2 + command.length * 2 + 4)
+    // ctrlId, 속성, 기타 속성, 명령, 고유 아이디, zorder(정정 120).
+    expect(field.payload.length).toBe(4 + 4 + 1 + 2 + command.length * 2 + 4 + 4)
+    // 한글이 새로 넣은 하이퍼링크와 같은 속성 0xA800: 수정됨, 열어보지 않은 링크 + 링크 생성.
+    expect(new DataView(field.payload.buffer, field.payload.byteOffset).getUint32(4, true)).toBe(0xa800)
     const begin = parseHwp(bytes).sections[0]!.paragraphs[0]!.runs.flatMap((r) => r.items).find((i) => i.type === 'fieldBegin')
     expect(begin).toMatchObject({ fieldKind: FieldKind.HyperLink, command })
   })

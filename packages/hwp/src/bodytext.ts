@@ -43,7 +43,6 @@ import {
   type Point,
   type ShapeMatrix,
   type UnknownControl,
-  FieldKind,
   type HwpDocument,
   type InlineItem,
   type Memo,
@@ -92,7 +91,16 @@ import {
   parseRecords,
 } from "./record.js";
 import { readFill, versionNumber, writeFill } from "./docinfo.js";
-import { CtrlId, SectionTag } from "./tags.js";
+import { CtrlId, SectionTag, readCtrlId, writeCtrlId } from "./tags.js";
+import {
+  applyFieldText,
+  defaultTextData,
+  fieldKindCtrlId,
+  fieldTextData,
+  readFieldBegin,
+  sameUnits,
+  writeFieldBegin,
+} from "./fields.js";
 import {
   isPageControl,
   pageControlCtrlId,
@@ -162,26 +170,7 @@ export const CHAR_OBJECT = 0x0b;
 /** 숨은 설명. 명세 표 6은 0x0F지만 한글은 0x17을 쓴다(정정 116). */
 export const CHAR_HIDDEN_COMMENT = 0x17;
 
-/** 네 글자 컨트롤 id를 읽으면서 디스크상 바이트 역순을 되돌린다. */
-export function readCtrlId(value: number): string {
-  return (
-    String.fromCharCode((value >>> 24) & 0xff) +
-    String.fromCharCode((value >>> 16) & 0xff) +
-    String.fromCharCode((value >>> 8) & 0xff) +
-    String.fromCharCode(value & 0xff)
-  );
-}
-
-export function writeCtrlId(id: string): number {
-  const padded = id.padEnd(4, " ");
-  return (
-    ((padded.charCodeAt(0) << 24) |
-      (padded.charCodeAt(1) << 16) |
-      (padded.charCodeAt(2) << 8) |
-      padded.charCodeAt(3)) >>>
-    0
-  );
-}
+export { readCtrlId, writeCtrlId } from "./tags.js";
 
 // ---------------------------------------------------------------------------
 // 읽기
@@ -448,15 +437,14 @@ function readParaText(
       // 숨은 설명의 제어 문자는 한글이 읽은 값을 그대로 둔다(정정 116).
       if (control?.type === "hiddenComment" && code !== CHAR_HIDDEN_COMMENT)
         control.charCode = code;
-      // 필드는 텍스트 쪽 ctrlId가 CTRL_HEADER와 다를 수 있다(정오표 71).
-      if (control?.type === "fieldBegin") {
-        control.textData = textData(view, start);
-        const kind =
-          FIELD_KIND_BY_CTRL_ID[
-            readCtrlId(view.getUint32((start + 1) * 2, true))
-          ];
-        if (control.fieldKind === FieldKind.Unknown && kind !== undefined)
-          control.fieldKind = kind;
+      // 필드는 텍스트 쪽 ctrlId가 종류이고 CTRL_HEADER와 다를 수 있다(정오표 71, 정정 120).
+      if (control?.type === "fieldBegin")
+        applyFieldText(control, textData(view, start));
+      // 모르는 컨트롤도 제어 문자 뒤 코드 단위가 기본값과 다르면 보존한다.
+      if (control?.type === "unknown") {
+        const units = textData(view, start);
+        if (!sameUnits(units, defaultTextData(control.ctrlId)))
+          control.textData = units;
       }
       if (control) items.push({ position: start, item: control });
       continue;
@@ -501,8 +489,12 @@ function inlineControlItem(
         textData: textData(view, start),
       };
     }
-    case CHAR_TITLE_MARK:
-      return { type: "specialChar", char: "titleMark" };
+    case CHAR_TITLE_MARK: {
+      const units = textData(view, start);
+      return sameUnits(units, TITLE_MARK_TEXT_DATA)
+        ? { type: "specialChar", char: "titleMark" }
+        : { type: "specialChar", char: "titleMark", textData: units };
+    }
     case CHAR_FIELD_END: {
       const id = context.fieldStack.pop();
       return id === undefined
@@ -622,69 +614,24 @@ function readField(
   reader: ByteReader,
   context: ParseContext,
 ): Control {
-  // 표 154: 속성 4B, 기타 속성 1B, 명령 길이 2B + WCHAR, 고유 아이디 4B. 그 뒤 바이트는 보존한다.
-  const properties = reader.optionalUint32();
-  const extraProperties = reader.optionalUint8();
-  const command = reader.optionalString();
-  const instanceId = reader.optionalUint32();
-
+  // 짧은 필드 레코드도 짝인 필드 끝이 있으므로 id를 쌓는다. 그 끝의 짝은 `unknown` 컨트롤이 된다.
   const id = context.nextFieldId++;
   context.fieldStack.push(id);
-
-  const control: Extract<Control, { type: "fieldBegin" }> = {
-    type: "fieldBegin",
-    fieldKind: FIELD_KIND_BY_CTRL_ID[ctrlId] ?? FieldKind.Unknown,
-    id,
-    ctrlId,
-  };
-  if (command) control.command = command;
-  if (instanceId) control.instanceId = instanceId;
-  if (bit(properties, 0)) control.editable = true;
-  if (bit(properties, 15)) control.dirty = true;
-  const unknownBits = (properties & ~FIELD_KNOWN) >>> 0;
-  if (unknownBits) control.unknownBits = unknownBits;
-  if (extraProperties) control.extraProperties = extraProperties;
-  if (reader.hasMore()) control.trailing = reader.rest();
-  const dataNode = childWithTag(node, SectionTag.CtrlData);
-  if (dataNode) control.ctrlData = dataNode.payload;
-  return control;
-}
-
-/** 표 155에서 모델이 이름으로 다루는 비트: 0(수정 가능), 15(수정됨). */
-/** 각주/미주 CTRL_HEADER에서 ctrlId 뒤 번호 표시의 길이(정정 113, E62). */
-const NOTE_NUMBER_CACHE_SIZE = 12;
-
-const FIELD_KNOWN = 0x8001;
-
-/** 읽은 ctrlId가 있으면 그것을, 없으면 필드 종류의 ctrlId를 쓴다. 모르는 종류는 하이퍼링크다. */
-function fieldCtrlId(
-  control: Extract<Control, { type: "fieldBegin" }>,
-): string {
   return (
-    control.ctrlId ??
-    Object.entries(FIELD_KIND_BY_CTRL_ID).find(
-      ([, kind]) => kind === control.fieldKind,
-    )?.[0] ??
-    CtrlId.FieldHyperlink
+    readFieldBegin(ctrlId, reader, node, id) ?? {
+      type: "unknown",
+      ctrlId,
+      raw: node.payload,
+      ...rawChildRecords(node, node.children),
+    }
   );
 }
 
-const FIELD_KIND_BY_CTRL_ID: Record<string, number> = {
-  [CtrlId.FieldDate]: 1,
-  [CtrlId.FieldDocDate]: 2,
-  [CtrlId.FieldPath]: 3,
-  [CtrlId.FieldBookmark]: 4,
-  [CtrlId.FieldMailMerge]: 5,
-  [CtrlId.FieldCrossRef]: 6,
-  [CtrlId.FieldFormula]: 7,
-  [CtrlId.FieldClickHere]: 8,
-  [CtrlId.FieldSummary]: 9,
-  [CtrlId.FieldUserInfo]: 10,
-  [CtrlId.FieldHyperlink]: 11,
-  [CtrlId.FieldMemo]: 22,
-  [CtrlId.FieldPrivateInfo]: 23,
-  [CtrlId.FieldTableOfContents]: 24,
-};
+/** 한글이 제목 차례 표시(0x08) 뒤에 쓰는 코드 단위: 바이트로 `titM`과 0(E64). */
+const TITLE_MARK_TEXT_DATA = [0x6974, 0x4d74, 0, 0, 0, 0];
+
+/** 각주/미주 CTRL_HEADER에서 ctrlId 뒤 번호 표시의 길이(정정 113, E62). */
+const NOTE_NUMBER_CACHE_SIZE = 12;
 
 /**
  * 문단 리스트 헤더(표 65)를 읽은 결과. 문단 수는 명세의 INT16이 아니라 INT32이고, 속성 UINT32는
@@ -2630,11 +2577,12 @@ function encodeParagraphText(
   const pushExtended = (code: number, control: Control): void => {
     mark(code);
     extended.push({ control });
-    const id = writeCtrlId(ctrlIdFor(control));
     const data =
-      control.type === "fieldBegin" && control.textData
-        ? control.textData
-        : [id & 0xffff, id >>> 16];
+      control.type === "fieldBegin"
+        ? fieldTextData(control)
+        : control.type === "unknown" && control.textData
+          ? control.textData
+          : defaultTextData(ctrlIdFor(control));
     codes.push(code);
     for (let i = 0; i < 6; i++) codes.push(data[i] ?? 0);
     codes.push(code);
@@ -2708,7 +2656,7 @@ function encodeParagraphText(
               codes.push(CHAR_FIXED_SPACE);
               break;
             case "titleMark":
-              pushInline(CHAR_TITLE_MARK);
+              pushInline(CHAR_TITLE_MARK, item.textData ?? TITLE_MARK_TEXT_DATA);
               break;
           }
           break;
@@ -2760,7 +2708,7 @@ function ctrlIdFor(control: Control): string {
     case "hiddenComment":
       return CtrlId.HiddenComment;
     case "fieldBegin":
-      return fieldCtrlId(control);
+      return fieldKindCtrlId(control.fieldKind);
     case "unknown":
       return control.ctrlId;
     default:
@@ -3032,23 +2980,9 @@ function writeControl(
       });
       return;
     }
-    case "fieldBegin": {
-      let props = (control.unknownBits ?? 0) & ~FIELD_KNOWN;
-      props = setBit(props, 0, control.editable);
-      props = setBit(props, 15, control.dirty);
-      const header = new ByteWriter()
-        .uint32(writeCtrlId(fieldCtrlId(control)))
-        .uint32(props)
-        .uint8(control.extraProperties ?? 0)
-        .string(control.command ?? "")
-        .uint32(control.instanceId ?? 0);
-      if (control.trailing) header.bytes(control.trailing);
-      writer.nested(SectionTag.CtrlHeader, header, () => {
-        if (control.ctrlData)
-          writer.write(SectionTag.CtrlData, control.ctrlData);
-      });
+    case "fieldBegin":
+      writeFieldBegin(writer, control);
       return;
-    }
     case "picture":
     case "rectangle":
     case "line":

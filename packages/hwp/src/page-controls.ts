@@ -227,8 +227,25 @@ function readBookmark(reader: ByteReader, node: RecordNode): BookmarkControl | u
   const data = childWithTag(node, SectionTag.CtrlData);
   // CTRL_DATA가 없는 책갈피는 쓸 때 CTRL_DATA를 만들어 버리므로 원본대로 보존한다.
   if (!data) return undefined;
-  const r = new ByteReader(data.payload);
-  const parsed =
+  const parsed = readNameParameterSet(data.payload);
+  if (!parsed) {
+    control.ctrlData = data.payload;
+    return control;
+  }
+  control.name = parsed.name;
+  if (parsed.trailing) control.ctrlDataTrailing = parsed.trailing;
+  return control;
+}
+
+/**
+ * 이름 하나만 담은 CTRL_DATA 파라미터 셋(정정 115): 셋 ID `0x021B`, 아이템 1개, 0 2바이트, 아이템 ID `0x4000`,
+ * PIT_BSTR, 문자열. 책갈피와 필드(누름틀, 블록 책갈피)의 이름이다. 이 형식으로 읽히지 않으면 `undefined`다.
+ */
+export function readNameParameterSet(
+  payload: Uint8Array,
+): { name: string; trailing?: Uint8Array } | undefined {
+  const r = new ByteReader(payload);
+  const name =
     r.hasMore(12) &&
     r.uint16() === BOOKMARK_SET_ID &&
     r.uint16() === 1 &&
@@ -237,13 +254,21 @@ function readBookmark(reader: ByteReader, node: RecordNode): BookmarkControl | u
     r.uint16() === PIT_BSTR
       ? readString(r)
       : undefined;
-  if (parsed === undefined) {
-    control.ctrlData = data.payload;
-    return control;
-  }
-  control.name = parsed;
-  if (r.hasMore()) control.ctrlDataTrailing = r.rest();
-  return control;
+  if (name === undefined) return undefined;
+  return r.hasMore() ? { name, trailing: r.rest() } : { name };
+}
+
+/** {@link readNameParameterSet}의 형식으로 이름을 쓴다. `trailing`은 문자열 뒤에 그대로 붙인다. */
+export function writeNameParameterSet(name: string, trailing?: Uint8Array): Uint8Array {
+  return new ByteWriter()
+    .uint16(BOOKMARK_SET_ID)
+    .uint16(1)
+    .uint16(0)
+    .uint16(BOOKMARK_NAME_ITEM)
+    .uint16(PIT_BSTR)
+    .string(name)
+    .bytes(trailing ?? new Uint8Array())
+    .finish();
 }
 
 /** 표 150. */
@@ -396,16 +421,7 @@ export function writePageControl(
     case "bookmark": {
       if (control.trailing) header.bytes(control.trailing);
       const data =
-        control.ctrlData ??
-        new ByteWriter()
-          .uint16(BOOKMARK_SET_ID)
-          .uint16(1)
-          .uint16(0)
-          .uint16(BOOKMARK_NAME_ITEM)
-          .uint16(PIT_BSTR)
-          .string(control.name)
-          .bytes(control.ctrlDataTrailing ?? new Uint8Array())
-          .finish();
+        control.ctrlData ?? writeNameParameterSet(control.name, control.ctrlDataTrailing);
       writer.nested(SectionTag.CtrlHeader, header, () => {
         writer.write(SectionTag.CtrlData, data);
       });

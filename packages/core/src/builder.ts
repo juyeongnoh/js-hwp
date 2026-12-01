@@ -31,6 +31,7 @@ import {
   DEFAULT_PLACEMENT,
   type FieldBeginControl,
   FieldKind,
+  HyperlinkUpdateKind,
   type InlineItem,
   ListLineWrap,
   type ObjectPlacement,
@@ -195,7 +196,9 @@ export class ParagraphBuilder {
       // 한글은 하이퍼링크를 `command;target;...`으로 저장한다. 뒤의 필드는
       // 창을 고르는 것이고 기본값으로 둔다.
       command: `${url};;0;;`,
-      name: "HyperLink",
+      // 한글이 새로 넣은 하이퍼링크와 같은 속성: 수정됨, 열어보지 않은 링크 + 링크 생성(정정 120).
+      dirty: true,
+      hyperlinkUpdate: HyperlinkUpdateKind.NotVisited | HyperlinkUpdateKind.Created,
     };
     const charShapeId = this.#shapeFor({
       color: "#0000ff",
