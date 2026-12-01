@@ -947,12 +947,67 @@ export interface TextArtControl extends LegacyShapeBase {
   align?: number;
 }
 
-export interface OleControl extends LegacyShapeBase {
+/**
+ * OLE 개체 종류(표 119 bit 16~21, HWPX `objectType`). 한글 2024에서 차트는 0, "OLE 개체 넣기"의 새로 만들기·
+ * 파일로부터 만들기는 1, "연결"을 켜면 2다. 3·4는 대화상자로 만들지 못했다(`experiments/shape-ole`).
+ */
+export enum OleObjectKind {
+  Unknown = 0,
+  Embedded = 1,
+  Link = 2,
+  Static = 3,
+  Equation = 4,
+}
+
+/**
+ * OLE 표시 방식(표 119 bit 0~7, MFC `COleClientItem::m_nDrawAspect`, HWPX `drawAspect`). 한글 2024 "OLE 개체
+ * 속성" 보기 탭은 편집 가능한 정보로 표시(1)와 아이콘으로 표시(4)만 만든다.
+ */
+export enum OleDrawAspect {
+  Content = 1,
+  /** HWPX `THUMB_NAIL`. 대화상자로 만들 수 없다. */
+  Thumbnail = 2,
+  Icon = 4,
+  /** 대화상자로 만들 수 없다. */
+  DocPrint = 8,
+}
+
+/**
+ * OLE 개체(`$ole`, HWPX `hp:ole`). 차트도 이 개체다. 도형별 레코드 SHAPE_COMPONENT_OLE(표 118)을 펼친 것이다.
+ * 명세는 속성 UINT16으로 24바이트라 적었지만 한글은 속성 UINT32, 끝에 인스턴스 ID를 더해 30바이트를 쓴다
+ * (정정 121, E65, `experiments/shape-ole`). SHAPE_COMPONENT에는 선·채우기·그림자가 없다.
+ */
+export interface OleControl extends ShapeBase {
   type: "ole";
+  /** 표시 방식(bit 0~7). {@link OleDrawAspect}. */
+  drawAspect: number;
+  /** bit 8, "TRUE if moniker is assigned"(HWPX `hasMoniker`). 한글이 만든 개체는 연결이어도 꺼져 있다. */
+  hasMoniker?: boolean;
+  /**
+   * bit 9~15 베이스라인(HWPX `eqBaseLine`, 값 그대로). 명세: 0은 기본(85%), 1~101이 0~100%. 한글 2024가 만든
+   * OLE는 글자처럼 취급해도 0이었다.
+   */
+  baseline: number;
+  /** 개체 종류(bit 16~21). {@link OleObjectKind}. */
+  objectKind: number;
+  /** 속성 bit 22~31. 명세에 없다. 한글은 보존한다. 쓸 때 OR로 합친다. */
+  oleUnknownBits?: number;
+  /**
+   * 오브젝트 자체의 extent(HWPX `hc:extent`). 한셀 개체는 넣을 때의 크기, 아이콘 표시는 아이콘 크기,
+   * 차트는 7200×7200이었다.
+   */
+  extent: { width: SHwpUnit; height: SHwpUnit };
+  /** {@link HwpDocument.binData}의 인덱스. 파일의 BinData ID는 1부터라 1을 뺀 값이다. 항목은 STORAGE다. */
   binDataId: number;
-  /** 알 수 있을 때의 OLE 개체 클래스 / prog id. */
-  progId?: string;
-  extent?: { width: HwpUnit; height: HwpUnit };
+  /**
+   * 테두리(HWPX `hp:lineShape`). 그림 테두리와 같은 12바이트(색, 굵기, 표 87 속성)이고 Outline style은 없다.
+   * 대화상자 선 탭의 투명도는 저장하지 않는다. 한글이 만든 개체는 검정, 굵기 0, 속성 0(선 없음)이다.
+   */
+  border: PictureBorder;
+  /** 테두리 뒤 UINT32. 인스턴스 ID(HWPX `hp:ole instid`)다. 명세에 없다. 26바이트 레코드에는 없다. */
+  oleInstanceId?: number;
+  /** 인스턴스 ID 뒤의 바이트. 한글은 다시 저장할 때 버린다. 그대로 붙인다. */
+  oleTrailing?: Uint8Array;
 }
 
 /**
@@ -1012,6 +1067,7 @@ export type GroupChild =
       | ArcControl
       | PolygonControl
       | CurveControl
+      | OleControl
       | ContainerControl
     >
   | UnknownGroupChild;

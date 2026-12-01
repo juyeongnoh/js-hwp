@@ -126,6 +126,8 @@
 | 118  | 63쪽 (PDF 68쪽), 표 143 「자동 번호 속성」 bit 0~3 | 0 쪽 번호 ~ 5 수식 번호 | 6이 더 있다. 한글은 새 번호 지정의 번호 종류 6을 그대로 두고 HWPX `numType="TOTAL_PAGE"`(전체 쪽 수)로 내보낸다. 6을 만드는 조작은 확인하지 않았다. | 아래 E63. `experiments/text-controls/nwno-kind-6`. |
 | 119  | 65쪽 (PDF 70쪽), 4.3.10.13 표 151 「덧말」 | main Text 길이 WORD, main Text WCHAR, sub Text 길이 WORD, sub Text WCHAR, … 전체 길이 18 | main Text와 sub Text는 길이만큼의 WCHAR 배열이다. 전체 길이는 24 + 2×(본말 길이 + 덧말 길이)다(ctrlId 제외). 위치 값은 명세와 같지만 대화상자는 위(0)와 아래(1)만 만들고 HWPX `posType`에는 2(가운데)가 없다. Fsizeratio는 대화상자가 0을 쓴다. Option bit 2는 덧말 스타일 적용이다("(없음)"이면 0, 스타일을 고르면 4, Style number는 고른 스타일의 ID). 정렬 기준은 대화상자가 3(가운데)을 쓴다. | 아래 E63. HWPX `hp:dutmal`의 `posType`, `szRatio`, `option`, `styleIDRef`, `align`과 대조했다. |
 | 120  | 66쪽 (PDF 71쪽), 4.3.10.15 표 152 「필드」, 표 153 「필드 속성」, 58쪽 (PDF 63쪽) 표 128 「필드 컨트롤 ID」 | ctrl ID, 속성 UINT, 기타 속성 BYTE, command 길이 WORD, command, id UINT32. 전체 길이 15 + (2×len) | id 뒤에 UINT32가 하나 더 있다(HWPX `zorder`). 한글은 늘 이 4바이트를 쓰고, 메모와 교정 부호는 메모 번호와 같은 1부터의 번호, 나머지는 0이다(HWPX에서는 −1). 전체 길이는 19 + 2×len이다(ctrlId 포함). 필드 종류는 문단 텍스트의 필드 시작 문자 뒤 ctrlId(HWPX `fieldid`)이고, 메모와 교정 부호는 CTRL_HEADER ctrl ID가 `%unk`다. 기타 속성은 HWPX `Prop`이고 종류마다 한글이 정한 값을 쓴다(누름틀 9, 블록 책갈피 2, 하이퍼링크·상호 참조·메모·교정 부호 0, 날짜·문서 날짜·파일 경로·메일 머지·계산식·문서 요약·사용자 정보 8). 누름틀의 필드 이름과 블록 책갈피 이름은 CTRL_DATA의 파라미터 셋(정정 115와 같은 셋 `0x021B`, 아이템 `0x4000`)에 있다. 표 153 bit 11~14는 명세대로 비트 플래그다: 새 하이퍼링크는 1\|4(열어보지 않은 링크, 링크 생성), 링크로 이동하면 2(열어본 링크). 메일 머지와 상호 참조는 명세에 없는 bit 1을 켠다. | 아래 E64. HWPX `hp:fieldBegin`의 `id`, `type`, `name`, `editable`, `dirty`, `zorder`, `fieldid`, `Prop`과 대조했다. |
+| 121  | 55쪽 (PDF 60쪽), 4.3.9.5 표 117 「OLE 개체」, 표 118 「OLE 개체 속성」, 표 119 | 속성 UINT16, extent x·y INT32, BinData ID UINT16, 테두리 색 COLORREF, 굵기 INT32, 속성 UINT32. 전체 길이 24 | 속성은 **UINT32**다(표 119가 bit 16~21을 적는다). 테두리 속성 뒤에 **UINT32 인스턴스 ID**(HWPX `hp:ole instid`)가 있어 전체 30바이트다. 한글은 24바이트 레코드도 이 배치로 읽고, 26바이트면 인스턴스 ID를 새로 매기며, 30바이트 뒤 바이트는 버린다. 속성 bit 22~31은 명세에 없지만 그대로 둔다. 표 117의 "개체 공통 속성"은 이 레코드에 없고, 배치는 그림과 같다(CTRL_HEADER, SHAPE_COMPONENT `$ole`, 그 자식 SHAPE_COMPONENT_OLE). SHAPE_COMPONENT에는 선·채우기·그림자가 없다. 차트도 이 개체이고 개체 종류는 0(Unknown)이다. | 아래 E65. HWPX `hp:ole`의 `objectType`, `drawAspect`, `hasMoniker`, `eqBaseLine`, `hc:extent`, `hp:lineShape`, `instid`와 대조했다. |
+| 122  | 18쪽 (PDF 23쪽), 표 17 「바이너리 데이터」, 22쪽 (PDF 27쪽) 4.2 BinData 스토리지 | 확장자는 EMBEDDING일 때만. STORAGE 스트림의 형식 기재 없음 | 한글은 STORAGE(OLE)에도 확장자 `OLE`를 쓰고 스트림 이름은 `BIN0001.OLE`다(전체 길이 6 + 2×len3). 스트림은 (저장소 기본 압축을 풀면) 뒤 길이 UINT32 다음에 Compound File이다. | 아래 E65. 한글 2024가 넣은 차트·한셀 개체·연결 개체 모두 같았다. |
 
 ## 2026-10-28 실험 기록
 
@@ -1786,3 +1788,55 @@ Windows용 한글 2024(13.0.0.4226)에서 필드를 자동화(COM) 액션과 필
 - 메일 머지·상호 참조의 bit 1, 기타 속성 비트 각각의 뜻, 필드 끝 문자 뒤 코드 단위의 규칙.
 - 필드 입력 "문서 요약"의 나머지 항목(주제, 키워드, 기타)과 "작성한 날짜"의 나머지 형식이 만드는 명령.
 - 고유 아이디를 한글이 매기는 규칙. 0을 넣은 파일은 다시 저장할 때 새 값으로 바꾼다.
+
+## 2026-12-02 실험 기록: OLE 개체 (4.3.9.5)
+
+### E65. OLE 개체 속성과 BinData
+
+저장소에는 OLE 개체가 없었다. 코덱은 `$ole`를 `unknown`으로 두었고, BIN_DATA의 STORAGE 항목에서 확장자를 읽지 않아 `BIN0001.OLE` 스트림을 확장자 없는 `BIN0001`로, BIN_DATA 레코드를 확장자 없이 다시 썼다(한글이 OLE 데이터를 찾지 못하게 된다).
+
+Windows용 한글 2024(13.0.0.4226)에서 차트, "OLE 개체 넣기"의 한셀 문서(새로 만들기), 파일로부터 만들기 + 연결(xlsx)을 넣고, OLE 개체 속성 보기 탭과 개체 속성 선 탭을 바꿔 저장했다(computer use). 그다음 한셀 개체 파일의 SHAPE_COMPONENT_OLE를 고친 파일 8개와, 이 코덱으로 테두리·표시 방식을 고친 파일을 한글로 다시 저장했다. 실험 파일은 `experiments/shape-ole`에 있다.
+
+| 파일 | 만든 조작 | 속성 | extent | 테두리 | HWPX |
+| --- | --- | --- | --- | --- | --- |
+| `chart` | 입력 › 차트 › 세로 막대형 | `0x00000001` | 7200×7200 | 없음 | `UNKNOWN`, `CONTENT`, instid 0 |
+| `hancell` | OLE 개체 › 새로 만들기 › 한컴오피스 한셀 문서 | `0x00010001` | 41550×13150(개체 크기) | 없음 | `EMBEDDED`, `CONTENT` |
+| `hancell-icon` | `hancell`에서 OLE 개체 속성 › 보기 › 아이콘으로 표시 | `0x00010004` | 7200×6350 | 없음 | `ICON` |
+| `link` | 파일로부터 만들기, 연결 켬 | `0x00020001` | 41550×13201 | 없음 | `LINK`, `hasMoniker="0"` |
+| `link-line` | `link`에서 개체 속성 › 선: 빨강, 두 번째 선 종류, 1mm, 끝 모양 평면, 투명도 7% | `0x00020001` | 같음 | `0000ff00`, 283, `0xC0000002` | `#FF0000`, 283, `DOT`, `ROUND`, alpha 0 |
+| `chart-inline` | `chart`를 글자처럼 취급(COM) | 같음 | 같음 | 없음 | `eqBaseLine="0"` |
+| `group` | `link-line`에 사각형을 그려 개체 묶기 | 같음 | 같음 | 같음 | 묶음 안 `hp:ole` |
+
+- 레코드는 모두 30바이트였다. 속성 UINT32(표 119), extent, BinData ID, 테두리 12바이트, 그 뒤 UINT32가 HWPX `instid`와 같았다(한셀 `0x0B391E19` = 188292633). 개체 공통 속성 인스턴스 ID(`0x4B391E18`)보다 1 크다.
+- 테두리 12바이트는 그림 테두리(표 107 앞, 정정 102)와 같다. 선 탭의 투명도와 끝 모양은 저장되지 않았다(HWPX alpha 0, `ROUND`). 차트의 개체 속성에는 선 탭이 없다.
+- 차트는 개체 종류 0이다. 개체 공통 속성 번호 종류는 HWPX `PICTURE`였고, 파일 값은 한셀 개체 1(`0x040A2210`), 차트 5(`0x140A2210`)였다. 5는 그림을 다시 저장할 때도 본 값이다(E54).
+- 글자처럼 취급해도 베이스라인은 0이었다. 명세대로 "수식만" 쓰는 값으로 보인다.
+- BIN_DATA는 `0200 0100 0300 'OLE'`(STORAGE, 압축 기본값, ID 1, 확장자 OLE)였고, 스트림을 풀면 뒤 길이 UINT32 다음에 Compound File이다(차트 273920, 한셀 15360바이트). 아이콘으로 바꿔도 스트림은 같았다.
+
+**다시 저장한 결과** (`hancell`을 고침, `scripts/patch-record.ts`)
+
+| 고친 값 | 한글이 다시 저장한 값 |
+| --- | --- |
+| 속성 `0x00016501`: moniker, 베이스라인 50(`props-baseline-moniker`) | 그대로. HWPX `hasMoniker="1"`, `eqBaseLine="50"` |
+| 속성 `0xFFC10001`: bit 22~31(`props-high`) | 그대로 |
+| 개체 종류 3, 4(`kind-static`, `kind-equation`) | 그대로. HWPX `STATIC`, `EQUATION` |
+| 표시 방식 2(`aspect-thumbnail`) | 그대로. HWPX `THUMB_NAIL` |
+| 끝에 8바이트(`tail-8`) | 버린다 |
+| 인스턴스 ID를 지운 26바이트(`no-instance-id`) | 새 인스턴스 ID를 붙여 30바이트 |
+| 명세 배치 24바이트(속성 UINT16, 인스턴스 ID 없음, `spec-24`) | 30바이트 배치로 읽어 속성 `0xA24E0001`, extent가 밀리고 BinData ID 0. 0을 채워 30바이트 |
+| 모델에서 테두리를 파랑 1mm 실선으로(`edit-border`) | 그대로. 파랑 테두리로 그렸다 |
+| 모델에서 테두리와 표시 방식 4(`edit-border-icon`) | 그대로. 한글이 만든 `hancell-icon`처럼 자리 표시 상자로 그렸다(extent는 고치지 않았다) |
+
+**코덱**
+
+- `$ole`를 `OleControl`(`ShapeBase` + `drawAspect`, `hasMoniker`, `baseline`, `objectKind`, `oleUnknownBits`, `extent`, `binDataId`, `border`, `oleInstanceId`, `oleTrailing`)로 읽고 쓴다. 묶음 안 OLE도 같다. 26바이트보다 짧거나 BinData ID가 0이면 `unknown`으로 원본을 보존한다.
+- BIN_DATA의 STORAGE 항목에서 확장자를 읽고, 있을 때만 쓴다.
+- 문단 텍스트의 개체 쓰기가 `ole`를 그리기 개체로 보내지 않아, 모델로 읽은 OLE가 하위 레코드 없는 CTRL_HEADER로 쓰이던 것을 고쳤다.
+- 모든 표본과 다시 저장한 파일의 구역 스트림, BIN_DATA, BinData 스트림이 원본과 같다(`packages/hwp/test/ole.test.ts`).
+
+**확인하지 않은 것**
+
+- 베이스라인이 표시에 주는 영향, moniker 비트가 켜지는 조작, 개체 종류 3·4와 표시 방식 2·8을 만드는 조작.
+- 끝 모양을 평면으로 바꿨는데 0(`ROUND`)으로 저장된 것이 대화상자 조작 실수인지 한글이 저장하지 않는 것인지.
+- 차트의 번호 종류 5와 개체 요소 속성 bit 16·17의 뜻.
+- BinData ID가 BIN_DATA 순번인지 스트림 이름의 ID인지(한글이 만든 파일은 둘이 같다). 코덱은 그림처럼 순번으로 본다.

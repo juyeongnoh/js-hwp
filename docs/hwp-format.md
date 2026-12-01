@@ -84,9 +84,11 @@ INT32 배열이다. 순서는 바이너리 데이터, 글꼴 7종(한글, 영어
 | WORD, WCHAR | 2 + 2×len1   | LINK일 때만: 절대 경로                                       |
 | WORD, WCHAR | 2 + 2×len2   | LINK일 때만: 상대 경로                                       |
 | UINT16      | 2            | EMBEDDING, STORAGE일 때만: 아이디. **1부터 시작**            |
-| WORD, WCHAR | 2 + 2×len3   | EMBEDDING일 때만: 확장자. `.` 제외, 대소문자는 저장된 그대로 |
+| WORD, WCHAR | 2 + 2×len3   | EMBEDDING일 때: 확장자. `.` 제외, 대소문자는 저장된 그대로. **STORAGE에도 한글은 `OLE`를 쓴다**(정정 122) |
 
 EMBEDDING의 전체 길이는 **6 + 2×len3**다. 스트림 이름은 **`BinData/BIN%04X.확장자`** 이고, `%04X`는 위 아이디다. 한글 2024가 넣은 PNG 그림은 속성 `0x0021`(EMBEDDING, 압축 안 함)이고 스트림은 압축하지 않은 원본 파일이다(E54). 코덱은 스트림을 항목의 압축 설정대로 쓰고, 0(기본값)이면 FileHeader의 압축 플래그를 따른다.
+
+한글 2024가 넣은 OLE 개체(차트 포함)는 속성 `0x0002`(STORAGE, 압축은 기본값)이고 레코드는 `0200 0100 0300 'OLE'`다. 스트림 이름은 `BIN0001.OLE`이고, 풀면 **뒤 길이 UINT32 다음에 Compound File**(`D0 CF 11 E0`)이다(정정 122, E65). 코덱은 STORAGE의 확장자를 레코드에 있을 때만 읽고 쓴다. 스트림 내용은 해석하지 않고 그대로 둔다.
 
 **[표 18] 바이너리 데이터 속성**
 
@@ -476,7 +478,7 @@ PARA_HEADER (0)
 
 ### 그리기 개체 (`gso `, SHAPE_COMPONENT)
 
-그리기 개체와 그림은 CTRL_HEADER ctrlId가 모두 `gso `다(정정 77). 개체의 종류와 모양은 그 아래 레코드에 있다. 명세 4.3.9.2는 SHAPE_COMPONENT 한 레코드에 개체 요소 속성, 테두리 선, 채우기, 글상자가 이어지는 것처럼 적었지만 실제 배치는 아래와 같다. 근거는 정정 77, 89~91과 E37~E39, `experiments/object-common-props`, `experiments/shape-outline-style`, `experiments/shape-shadow`다. 코덱은 `readShapeComponent`/`writeShapeComponent`이고 모델은 `ShapeComponent`다(괄호 안 이름). 사각형·선·타원·호·다각형·곡선·그림은 각각의 컨트롤(`RectangleControl`, `PictureControl` 등)로 읽고 SHAPE_COMPONENT와 도형별 레코드의 필드를 컨트롤에 펼친다(`ShapeBase`). 묶음은 `ContainerControl`로 읽는다(아래 "묶음 개체"). 그 밖의 개체(OLE 등)는 `unknown`으로 읽고 `shapeComponent` 필드에 둔다.
+그리기 개체와 그림은 CTRL_HEADER ctrlId가 모두 `gso `다(정정 77). 개체의 종류와 모양은 그 아래 레코드에 있다. 명세 4.3.9.2는 SHAPE_COMPONENT 한 레코드에 개체 요소 속성, 테두리 선, 채우기, 글상자가 이어지는 것처럼 적었지만 실제 배치는 아래와 같다. 근거는 정정 77, 89~91과 E37~E39, `experiments/object-common-props`, `experiments/shape-outline-style`, `experiments/shape-shadow`다. 코덱은 `readShapeComponent`/`writeShapeComponent`이고 모델은 `ShapeComponent`다(괄호 안 이름). 사각형·선·타원·호·다각형·곡선·그림은 각각의 컨트롤(`RectangleControl`, `PictureControl` 등)로 읽고 SHAPE_COMPONENT와 도형별 레코드의 필드를 컨트롤에 펼친다(`ShapeBase`). 묶음은 `ContainerControl`로 읽는다(아래 "묶음 개체"). OLE는 `OleControl`로 읽는다(아래 "OLE 개체"). 그 밖의 개체(글맵시, 연결선 등)는 `unknown`으로 읽고 `shapeComponent` 필드에 둔다.
 
 ```
 CTRL_HEADER 'gso '            ctrlId + 개체 공통 속성 (placement)
@@ -635,6 +637,28 @@ CTRL_HEADER 'gso '            개체 공통 속성(묶음 전체). 자식에는 
 선·채우기·그림자는 없다. 자식 SHAPE_COMPONENT는 컨트롤 ID를 **한 번만** 쓰고(명세의 GenShapeObject는 맨 위 개체만 두 번 쓴다), 나머지 필드는 맨 위 개체와 같다. groupLevel은 묶인 깊이(맨 위 0)이고 행렬 쌍 수는 groupLevel + 1이다. groupOffsetX·Y는 묶음 안 위치(HWPX `hp:offset`)이고, 회전하지 않은 묶음에서는 자식 translation matrix의 x, y와 같았다. 묶음의 개체 요소 속성은 `0x80000`이고 안쪽 묶음은 bit 16이 켜진다. 회전·대칭한 묶음의 행렬 관계는 미확인이다.
 
 코덱은 자식 수와 자식 ID가 자식 레코드(모두 SHAPE_COMPONENT)와 맞을 때만 묶음을 모델로 읽고, 아니면 개체 전체를 `unknown`으로 둔다. 자식은 문단에 놓인 개체와 같은 타입에서 `placement`만 뺀 것(`GroupChild`)이고, 모델로 읽지 못한 자식은 그 자식만 `UnknownGroupChild`로 레코드를 원본 그대로 둔다. 쓸 때 자식 ID 배열은 `children`의 순서와 타입으로 만든다. 인스턴스 ID 뒤 바이트는 `containerTrailing`으로 보존한다.
+
+**OLE 개체(`$ole`).** 차트와 "OLE 개체 넣기"로 넣은 개체다. 배치는 그림과 같고, SHAPE_COMPONENT에는 선·채우기·그림자가 없다(Rendering 정보에서 끝난다). 도형별 레코드 SHAPE_COMPONENT_OLE(태그 84)는 명세 표 118의 24바이트가 아니라 **30바이트**다(정정 121, E65, `experiments/shape-ole`). 코덱은 `OleControl`로 읽고, 묶음 안 OLE도 같다. 괄호는 HWPX `hp:ole`과 `OleControl` 필드다.
+
+| 오프셋 | 자료형 | 설명 |
+| --- | --- | --- |
+| 0 | **UINT32** | 속성. 아래 표. **명세는 UINT16**이지만 비트를 bit 21까지 적었다 |
+| 4 | INT32 ×2 | extent x, y (`hc:extent`, `extent`). 한셀 개체는 넣을 때의 크기, 아이콘 표시는 아이콘 크기(7200×6350), 차트는 7200×7200 |
+| 12 | UINT16 | BinData ID. 1부터(`binaryItemIDRef`, `binDataId`는 0부터) |
+| 14 | COLORREF | 테두리 색 |
+| 18 | INT32 | 테두리 굵기 |
+| 22 | UINT32 | 테두리 속성(표 87). 14~25는 그림 테두리와 같은 12바이트이고 Outline style은 없다 (`hp:lineShape`, `border`) |
+| 26 | UINT32 | **명세에 없음.** 인스턴스 ID (`instid`, `oleInstanceId`). 차트는 0 |
+
+| 비트 | 설명 |
+| --- | --- |
+| 0~7 | 표시 방식 (`drawAspect`): 1 `CONTENT`, 2 `THUMB_NAIL`, 4 `ICON`, 8 `DOCPRINT` |
+| 8 | moniker (`hasMoniker`). 연결 개체도 0이었다 |
+| 9~15 | 베이스라인 (`eqBaseLine`, `baseline`). HWPX는 값을 그대로 쓴다 |
+| 16~21 | 개체 종류 (`objectType`, `objectKind`): 0 `UNKNOWN`(차트), 1 `EMBEDDED`, 2 `LINK`, 3 `STATIC`, 4 `EQUATION` |
+| 22~31 | **명세에 없음.** 한글은 켜진 비트를 그대로 둔다 (`oleUnknownBits`) |
+
+한글은 24바이트 레코드도 이 배치로 읽는다(속성 UINT32라 extent가 2바이트 밀린다). 26바이트(인스턴스 ID 없음)면 새 ID를 붙이고, 30바이트 뒤 바이트는 버린다. 코덱은 26바이트 이상이고 BinData ID가 0이 아닐 때만 모델로 읽고, 인스턴스 ID 뒤 바이트는 `oleTrailing`으로 보존한다. 개체 공통 속성 번호 종류는 그림(1, HWPX `PICTURE`)이다. 차트는 번호 종류 칸(bit 26~28)이 5였고(HWPX는 `PICTURE`. 그림에서도 본 값이다), SHAPE_COMPONENT 개체 요소 속성은 차트 `0xB0000`, 한셀 개체 `0x80000`이었다.
 
 ### 구역 정의 (`secd`)
 

@@ -33,6 +33,7 @@ import {
   type PolygonControl,
   type CurveControl,
   type PictureControl,
+  type OleControl,
   type ContainerControl,
   type GroupChild,
   type UnknownGroupChild,
@@ -1653,6 +1654,7 @@ const SHAPE_KINDS: Record<
     tag: SectionTag.ShapeComponentPicture,
     read: readPictureShape,
   },
+  $ole: { type: "ole", tag: SectionTag.ShapeComponentOle, read: readOleShape },
 };
 
 /** 모델로 읽고 쓰는 도형 컨트롤. */
@@ -1663,7 +1665,8 @@ type ModeledShape =
   | ArcControl
   | PolygonControl
   | CurveControl
-  | PictureControl;
+  | PictureControl
+  | OleControl;
 
 const readPoint = (r: ByteReader): Point => ({ x: r.int32(), y: r.int32() });
 const writePoint = (w: ByteWriter, p: Point): ByteWriter =>
@@ -2107,6 +2110,83 @@ export function writePictureShape(picture: ShapePicture): ByteWriter {
   if (picture.transparency !== undefined) w.uint8(picture.transparency);
   if (picture.pictureTrailing) w.bytes(picture.pictureTrailing);
   return w;
+}
+
+/** OLE 개체 속성(표 119)에서 아는 비트: 표시 방식, moniker, 베이스라인, 개체 종류(bit 0~21). */
+const OLE_KNOWN = 0x3fffff;
+
+/**
+ * OLE 개체 속성(표 118, 정정 121): 속성 UINT32, extent x·y INT32, BinData ID UINT16, 테두리 12B(그림 테두리와
+ * 같다), 인스턴스 ID UINT32. 명세는 속성 UINT16으로 24바이트라 적었지만 한글은 30바이트를 쓰고, 24바이트
+ * 레코드도 30바이트 배치로 읽는다(E65). 인스턴스 ID가 없는 26바이트까지 읽고, 그보다 짧거나 BinData ID가
+ * 0(가리키는 항목이 없다)이면 읽지 않는다. 호출하는 쪽이 원본을 보존한다.
+ */
+export function readOleShape(
+  payload: Uint8Array,
+): Specific<OleControl> | undefined {
+  if (payload.length < 26) return undefined;
+  const r = new ByteReader(payload);
+  const properties = r.uint32();
+  const extent = { width: r.int32(), height: r.int32() };
+  const binItemId = r.uint16();
+  if (binItemId === 0) return undefined;
+  const ole: Specific<OleControl> = {
+    drawAspect: bits(properties, 0, 7),
+    baseline: bits(properties, 9, 15),
+    objectKind: bits(properties, 16, 21),
+    extent,
+    binDataId: binItemId - 1,
+    border: readLineBody(r),
+  };
+  if (bit(properties, 8)) ole.hasMoniker = true;
+  const unknown = (properties & ~OLE_KNOWN) >>> 0;
+  if (unknown) ole.oleUnknownBits = unknown;
+  if (r.hasMore(4)) ole.oleInstanceId = r.uint32();
+  if (r.hasMore()) ole.oleTrailing = r.rest().slice();
+  return ole;
+}
+
+export function writeOleShape(ole: Specific<OleControl>): ByteWriter {
+  let properties = (ole.oleUnknownBits ?? 0) & ~OLE_KNOWN;
+  properties = setBits(
+    properties,
+    0,
+    7,
+    checkBitField(ole.drawAspect, 8, "OLE 표시 방식"),
+  );
+  properties = setBit(properties, 8, ole.hasMoniker);
+  properties = setBits(
+    properties,
+    9,
+    15,
+    checkBitField(ole.baseline, 7, "OLE 베이스라인"),
+  );
+  properties = setBits(
+    properties,
+    16,
+    21,
+    checkBitField(ole.objectKind, 6, "OLE 개체 종류"),
+  );
+  const w = new ByteWriter()
+    .uint32(properties >>> 0)
+    .int32(ole.extent.width)
+    .int32(ole.extent.height)
+    .uint16(toBinItemId(ole.binDataId, "OLE BinData ID"));
+  writeLineBody(w, ole.border);
+  if (ole.oleInstanceId !== undefined) w.uint32(ole.oleInstanceId);
+  if (ole.oleTrailing) {
+    if (ole.oleInstanceId === undefined)
+      throw new RangeError("OLE 인스턴스 ID 없이 뒤 바이트를 쓸 수 없다.");
+    w.bytes(ole.oleTrailing);
+  }
+  return w;
+}
+
+/** 0부터의 BinData 인덱스를 파일의 1부터 UINT16 ID로 바꾼다. */
+function toBinItemId(index: number, name: string): number {
+  if (!Number.isInteger(index) || index < 0 || index > 0xfffe)
+    throw new RangeError(`${name} 인덱스 ${index}는 0~65534 정수여야 한다.`);
+  return index + 1;
 }
 
 /** 개체 요소 속성(표 83) bit 0 수평 반전, bit 1 수직 반전. */
@@ -2990,6 +3070,7 @@ function writeControl(
     case "arc":
     case "polygon":
     case "curve":
+    case "ole":
     case "container":
       writeDrawingObject(writer, doc, control);
       return;
@@ -3410,8 +3491,13 @@ function writeDrawingObject(
   const header = new ByteWriter().uint32(writeCtrlId(CtrlId.DrawingObject));
   // 번호 종류 기본값: 그림과 묶음은 1(그림), 그리기 개체는 0(없음). 한글이 만든 묶음은 1이다
   // (experiments/shape-container, HWPX numberingType="PICTURE").
+  // OLE도 한글이 넣은 것은 1이다(experiments/shape-ole, HWPX numberingType="PICTURE").
   const objectKind =
-    control.type === "picture" || control.type === "container" ? 1 : 0;
+    control.type === "picture" ||
+    control.type === "container" ||
+    control.type === "ole"
+      ? 1
+      : 0;
   writeObjectPlacement(
     header,
     placement,
@@ -3472,6 +3558,12 @@ function shapeSpecific(
         shapeId: "$cur",
         tag: SectionTag.ShapeComponentCurve,
         specific: writeCurveShape(object),
+      };
+    case "ole":
+      return {
+        shapeId: "$ole",
+        tag: SectionTag.ShapeComponentOle,
+        specific: writeOleShape(object),
       };
   }
 }

@@ -765,7 +765,7 @@ export enum BinDataType {
   Link = 0,
   /** 파일 안 `BinData/` 아래에 저장된다. */
   Embedding = 1,
-  /** 파일 안에 OLE 저장소로 저장된다. */
+  /** 파일 안에 OLE 저장소로 저장된다. 스트림 내용은 Compound File이다. 한글 2024가 넣은 OLE는 속성 `0x0002`다. */
   Storage = 2,
 }
 
@@ -777,7 +777,10 @@ export enum BinDataCompression {
 
 export interface BinDataItem {
   type: BinDataType;
-  /** {@link BinDataType.Embedding}일 때 존재한다. 점을 뺀 파일 확장자. 예: `png`, `jpg`, `ole`. */
+  /**
+   * 점을 뺀 파일 확장자. 예: `png`, `jpg`. {@link BinDataType.Embedding}일 때 존재한다. 명세에 없지만 한글은
+   * {@link BinDataType.Storage}(OLE)에도 `OLE`를 쓴다(정정 122). STORAGE 레코드에 없으면 없다.
+   */
   extension?: string;
   /** {@link BinDataType.Embedding}과 {@link BinDataType.Storage}일 때 존재한다. */
   data?: Uint8Array;

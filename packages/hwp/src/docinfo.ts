@@ -240,6 +240,10 @@ function readBinData(reader: ByteReader): BinDataItem {
   const id = reader.uint16();
   item.id = `BIN${id.toString(16).toUpperCase().padStart(4, "0")}`;
   if (type === BinDataType.Embedding) item.extension = reader.optionalString();
+  // 명세는 확장자를 EMBEDDING에만 적었지만 한글은 STORAGE(OLE)에도 "OLE"를 쓰고 스트림 이름도
+  // BIN0001.OLE다(정정 122, experiments/shape-ole). 없는 레코드는 없는 대로 둔다.
+  else if (type === BinDataType.Storage && reader.hasMore(2))
+    item.extension = reader.string();
   return item;
 }
 
@@ -860,6 +864,8 @@ function writeBinData(item: BinDataItem, index: number): ByteWriter {
 
   writer.uint16(index + 1);
   if (item.type === BinDataType.Embedding) writer.string(item.extension ?? "");
+  else if (item.type === BinDataType.Storage && item.extension !== undefined)
+    writer.string(item.extension);
   return writer;
 }
 
