@@ -1,4 +1,11 @@
-import { createDocument, HeadAlign, type Bullet, type Numbering } from '@js-hwp/core'
+import {
+  createDocument,
+  HeadAlign,
+  NumberFormat,
+  type Bullet,
+  type Numbering,
+  type ParagraphNumberFormat,
+} from '@js-hwp/core'
 import { describe, expect, it } from 'vitest'
 import { parseDocInfo, serializeDocInfo } from '../src/docinfo.js'
 import { parseRecords, serializeRecords } from '../src/record.js'
@@ -137,5 +144,29 @@ describe('문단 머리 번호 형식', () => {
     const doc = createDocument({ bullets: [{ char: '•', level: { format: '', numberFormat: 16, align: 0, widthAdjust: 0, distance: 50 } }] })
     const payload = parseRecords(serializeDocInfo(doc)).find(r => r.tagId === DocInfoTag.Bullet)!.payload
     expect(payload[1]! & 0x03).toBe(0x02)
+  })
+
+  it('파일에서 읽은 17~31은 그대로 다시 쓴다', () => {
+    const properties = 31 << 5
+    const head = [properties & 0xff, properties >> 8, 0, 0, 0, 0, 0x32, 0, 0xff, 0xff, 0xff, 0xff]
+    const bullet = parseBullet([...head, 0x22, 0x20])
+    expect(bullet.level.numberFormat).toBe(31)
+    expect(writeBullet(bullet).slice(0, 12)).toEqual(head)
+  })
+
+  it('5비트에 들어가지 않는 0x80·0x81은 잘라 쓰지 않고 오류를 낸다', () => {
+    for (const numberFormat of [NumberFormat.Symbol, NumberFormat.UserChar, 32, -1, 1.5]) {
+      const level = { format: '', numberFormat: numberFormat as ParagraphNumberFormat, align: 0, widthAdjust: 0, distance: 50 }
+      expect(() => writeBullet({ char: '•', level })).toThrow(/문단 번호 모양/)
+    }
+  })
+
+  it('타입에서 0x80·0x81을 뺀다', () => {
+    // @ts-expect-error 각주/미주 전용 번호 모양은 문단 번호에 넣을 수 없다.
+    const symbol: ParagraphNumberFormat = NumberFormat.Symbol
+    // @ts-expect-error
+    const userChar: ParagraphNumberFormat = NumberFormat.UserChar
+    const digit: ParagraphNumberFormat = NumberFormat.HeavenlyStemHanja
+    expect([symbol, userChar, digit]).toEqual([0x80, 0x81, 16])
   })
 })

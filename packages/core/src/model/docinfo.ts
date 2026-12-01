@@ -644,9 +644,20 @@ export enum NumberFormat {
   HeavenlyStemHangul = 15,
   /** 16: 甲, 乙, 丙 */
   HeavenlyStemHanja = 16,
+  /** 0x80: *, †, ‡, § 네 문자를 차례로 반복. 8비트 필드(각주/미주 모양 등)에만 들어간다. */
   Symbol = 0x80,
+  /** 0x81: 사용자 지정 문자 하나를 반복. 8비트 필드(각주/미주 모양 등)에만 들어간다. */
   UserChar = 0x81,
 }
+
+/**
+ * 문단 번호(표 40·41)에 쓸 수 있는 번호 모양. 문단 머리 정보 속성의 bit 5~9(5비트)에 저장하므로
+ * 0x80·0x81은 들어가지 않는다. 파일에서 읽은 17~31은 원본 비트 보존을 위해 그대로 둔다.
+ */
+export type ParagraphNumberFormat = Exclude<
+  NumberFormat,
+  NumberFormat.Symbol | NumberFormat.UserChar
+>;
 
 /** 번호 정의의 개요 수준 하나. */
 /** 문단 머리의 정렬(표 40). 값의 뜻이 문단 모양의 {@link Align}과 다르다. */
@@ -659,8 +670,11 @@ export enum HeadAlign {
 export interface NumberingLevel {
   /** 예: `^1.` — `^1`..`^7`이 해당 수준의 카운터를 끼워 넣는다. */
   format: string;
-  /** 0~16만 유효하다(속성 비트 5~9). 0x80·0x81은 각주/미주 전용(명세 표 134)이다. */
-  numberFormat: NumberFormat;
+  /**
+   * 번호 모양(속성 bit 5~9). 한글이 고르는 값은 0~16이다. 0x80·0x81은 5비트에 들어가지 않아
+   * 타입에서 뺐고, 쓸 때 0~31 밖의 값은 오류로 막는다.
+   */
+  numberFormat: ParagraphNumberFormat;
   align: HeadAlign;
   /** 너비 보정값(명세 표 39). HWPUNIT이다. */
   widthAdjust: number;

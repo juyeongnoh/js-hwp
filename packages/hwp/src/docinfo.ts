@@ -1039,7 +1039,13 @@ function writeParagraphHead(
   properties = setBit(properties, 2, level.useInstanceWidth);
   properties = setBit(properties, 3, level.autoIndent);
   properties = setBit(properties, 4, level.distanceIsValue);
-  properties = setBits(properties, 5, 9, level.numberFormat);
+  // 5비트 칸이라 0x80·0x81(각주/미주 전용)은 잘려 0이 된다. 파일에서 읽은 17~31은 보존한다.
+  properties = setBits(
+    properties,
+    5,
+    9,
+    checkEnum(level.numberFormat, 31, "문단 번호 모양"),
+  );
   writer.uint32(properties);
   writer.int16(level.widthAdjust);
   writer.int16(level.distance);
