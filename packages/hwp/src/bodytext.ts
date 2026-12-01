@@ -62,6 +62,7 @@ import {
   TextDirection,
   ListLineWrap,
   type ParagraphList,
+  type NoteControl,
   PageBreakInTable,
   RelativeTo,
   type CellZone,
@@ -548,18 +549,22 @@ function readControl(
       return control;
     }
     case CtrlId.Footnote:
-    case CtrlId.Endnote:
+    case CtrlId.Endnote: {
+      const control: NoteControl = {
+        type: ctrlId === CtrlId.Footnote ? "footnote" : "endnote",
+        ...readNestedParagraphs(node, context),
+      };
+      // 번호 표시 12바이트와 인스턴스 id. 명세의 8바이트처럼 짧으면 해석하지 않는다(정정 113, E62).
+      if (reader.hasMore(NOTE_NUMBER_CACHE_SIZE + 4)) {
+        control.numberCache = reader.bytes(NOTE_NUMBER_CACHE_SIZE);
+        control.instanceId = reader.uint32();
+      }
+      if (reader.hasMore()) control.trailing = reader.rest();
+      return control;
+    }
     case CtrlId.HiddenComment: {
-      const control: Extract<
-        Control,
-        { type: "footnote" | "endnote" | "hiddenComment" }
-      > = {
-        type:
-          ctrlId === CtrlId.Footnote
-            ? "footnote"
-            : ctrlId === CtrlId.Endnote
-              ? "endnote"
-              : "hiddenComment",
+      const control: Extract<Control, { type: "hiddenComment" }> = {
+        type: "hiddenComment",
         ...readNestedParagraphs(node, context),
       };
       if (reader.hasMore()) control.trailing = reader.rest();
@@ -638,6 +643,9 @@ function readField(
 }
 
 /** 표 155에서 모델이 이름으로 다루는 비트: 0(수정 가능), 15(수정됨). */
+/** 각주/미주 CTRL_HEADER에서 ctrlId 뒤 번호 표시의 길이(정정 113, E62). */
+const NOTE_NUMBER_CACHE_SIZE = 12;
+
 const FIELD_KNOWN = 0x8001;
 
 /** 읽은 ctrlId가 있으면 그것을, 없으면 필드 종류의 ctrlId를 쓴다. 모르는 종류는 하이퍼링크다. */
@@ -3047,7 +3055,24 @@ function writeControl(
       return;
     }
     case "footnote":
-    case "endnote":
+    case "endnote": {
+      const header = new ByteWriter().uint32(writeCtrlId(ctrlIdFor(control)));
+      if (control.instanceId !== undefined) {
+        // 번호 표시는 한글이 저장할 때 다시 계산한다(E62). 없으면 0으로 채운다.
+        if (control.numberCache)
+          header.bytes(control.numberCache.subarray(0, NOTE_NUMBER_CACHE_SIZE));
+        header.zeros(
+          NOTE_NUMBER_CACHE_SIZE -
+            Math.min(control.numberCache?.length ?? 0, NOTE_NUMBER_CACHE_SIZE),
+        );
+        header.uint32(control.instanceId);
+      }
+      if (control.trailing) header.bytes(control.trailing);
+      writer.nested(SectionTag.CtrlHeader, header, () => {
+        writeNestedParagraphs(writer, doc, control);
+      });
+      return;
+    }
     case "hiddenComment": {
       const header = new ByteWriter().uint32(writeCtrlId(ctrlIdFor(control)));
       if (control.trailing) header.bytes(control.trailing);

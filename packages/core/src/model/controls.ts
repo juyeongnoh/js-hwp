@@ -1089,16 +1089,32 @@ export interface HeaderFooterControl extends ParagraphList {
   listTrailing?: Uint8Array;
 }
 
+/**
+ * 각주/미주(4.3.10.4). 명세는 CTRL_HEADER에 8바이트를 쓴다고 적지만 한글은 ctrlId 뒤에 16바이트를 쓴다.
+ * 번호 표시 12바이트({@link numberCache})와 인스턴스 id다(정오표 정정 113, E62).
+ */
 export interface NoteControl extends ParagraphList {
   type: "footnote" | "endnote";
-  /** CTRL_HEADER에서 ctrlId 뒤의 바이트. 명세는 8바이트를 쓴다고 적는다(4.3.10.4). */
+  /**
+   * ctrlId 뒤 12바이트. 번호 UINT16, 사용자 기호·앞 장식 문자·뒤 장식 문자 WCHAR, flag UINT32이고 HWPX
+   * `number`, `userChar`, `prefixChar`, `suffixChar`, `flag`와 같다. flag의 bit 0~7은 번호 모양, bit 8은
+   * 쪽마다 새로 시작이다. 한글은 저장할 때 번호·기호·장식 문자와 flag bit 0~8을 주석 모양과 자동 번호로 다시
+   * 계산하고, flag bit 16~31은 그대로 둔다(E62). 다시 계산되는 값이라 모델 필드로 두지 않고 그대로 붙인다.
+   * 번호는 주석 문단의 자동 번호(`autoNumber`)에 있다. {@link instanceId}와 함께 읽고 쓴다.
+   */
+  numberCache?: Uint8Array;
+  /**
+   * {@link numberCache} 뒤 UINT32. 명세에 없고 HWPX `instId`다. 한글은 파일을 저장할 때 이 값을 그대로
+   * 둔다(E62). 없으면 {@link numberCache}와 함께 쓰지 않는다.
+   */
+  instanceId?: number;
+  /** CTRL_HEADER에서 {@link instanceId} 뒤의 바이트, 또는 16바이트가 안 되는 레코드의 ctrlId 뒤 전부. 그대로 붙인다. */
   trailing?: Uint8Array;
-  /** LIST_HEADER에서 문단 리스트 헤더 8바이트 뒤의 바이트. 해석하지 않고 그대로 붙인다. */
+  /**
+   * LIST_HEADER에서 문단 리스트 헤더 8바이트 뒤의 바이트(한글은 8B, 모두 0). HWPX `subList`의 `textWidth`,
+   * `textHeight`(0)로 보인다. 해석하지 않고 그대로 붙인다.
+   */
   listTrailing?: Uint8Array;
-  /** 자동 번호 대신 쓰는 명시적 표시. */
-  customMark?: string;
-  /** 번호 매기기 카운터 재정의. */
-  numberShape?: NumberFormat;
 }
 
 // ---------------------------------------------------------------------------

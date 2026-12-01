@@ -58,7 +58,7 @@
 | 50   | 34쪽 (PDF 39쪽), 표 58 「문단 헤더」, text `UINT32` bit 31 | `0x80000000`을 지우는 코드만 기재 | 보충: 문단 리스트의 마지막 문단에서 켜진다. 본문 최상위 리스트와 표 셀의 리스트 모두 같다. | 아래 E22. 리스트 7,527개 모두 마지막 문단에만 켜져 있었다. |
 | 51   | 34쪽 (PDF 39쪽), 표 58 「문단 헤더」, control mask | `(UINT32)(1<<ctrlch)` 조합 | 보충: 문단 끝 문자(13)는 넣지 않는다. 나머지는 PARA_TEXT에 나오는 제어 문자 그대로다. | 아래 E22. 문단 9,326개 모두 이 규칙과 맞았다. |
 | 52   | 34쪽 (PDF 39쪽), 표 59 「단 나누기 종류」 | 값 네 개만 기재 | 보충: 값마다 비트 하나이고 함께 켜질 수 있다. 0x01은 구역 첫 문단, 0x02는 `cold` 컨트롤을 가진 문단에 켜진다. 구역 첫 문단은 0x03이다. | 아래 E22. 네 값 모두 Windows 한글에서 확인했다. |
-| 53   | 11쪽 (PDF 16쪽), 3.2.3 본문, 「실제 문단들은 그 다음에 serialize된다」 | 리스트 헤더와 문단의 레벨 관계 기재 없음 | 보충: 표 셀의 문단은 LIST_HEADER의 자식이 아니라 같은 레벨의 형제로 LIST_HEADER 뒤에 온다. 어느 셀의 문단인지는 다음 LIST_HEADER까지의 문단으로 정한다. 한글은 LIST_HEADER의 문단 수를 읽을 때 쓰지 않는 것으로 보인다(정정 83). 꼬리말과 바탕쪽(정정 68), 개체 캡션(CTRL_HEADER의 자식, 정정 84), 그리기 개체 글상자(SHAPE_COMPONENT의 자식, 정정 91, 94)도 같다. 머리말·각주·미주·숨은 설명은 확인하지 않았다. | 아래 E22. LIST_HEADER 7,412개 모두 자식이 없었다. 꼬리말 64개의 LIST_HEADER(34B)도 자식이 없고 문단이 형제로 왔다. 캡션은 `experiments/object-common-props/rect-caption-bottom.hwp`, 글상자는 E43과 `experiments/object-overlap-lock`. |
+| 53   | 11쪽 (PDF 16쪽), 3.2.3 본문, 「실제 문단들은 그 다음에 serialize된다」 | 리스트 헤더와 문단의 레벨 관계 기재 없음 | 보충: 표 셀의 문단은 LIST_HEADER의 자식이 아니라 같은 레벨의 형제로 LIST_HEADER 뒤에 온다. 어느 셀의 문단인지는 다음 LIST_HEADER까지의 문단으로 정한다. 한글은 LIST_HEADER의 문단 수를 읽을 때 쓰지 않는 것으로 보인다(정정 83). 꼬리말과 바탕쪽(정정 68), 개체 캡션(CTRL_HEADER의 자식, 정정 84), 그리기 개체 글상자(SHAPE_COMPONENT의 자식, 정정 91, 94)도 같다. 머리말(정정 112)과 각주·미주(정정 113)도 같다. 숨은 설명은 확인하지 않았다. | 아래 E22. LIST_HEADER 7,412개 모두 자식이 없었다. 꼬리말 64개의 LIST_HEADER(34B)도 자식이 없고 문단이 형제로 왔다. 캡션은 `experiments/object-common-props/rect-caption-bottom.hwp`, 글상자는 E43과 `experiments/object-overlap-lock`. |
 | 54   | 53쪽 (PDF 58쪽), 표 129 「구역 정의」, 기본 탭 간격 `HWPUNIT` | HWPUNIT | HWPUNIT의 2배로 저장된다. 한글 구역 설정의 pt 값 × 200이다. 같은 레코드의 단 사이 간격은 HWPUNIT 그대로다. | 아래 E23. 40pt → 8000, 30pt → 6000. 단 사이 간격 11.3pt → 1134. |
 | 55   | 53쪽 (PDF 58쪽), 표 129 「구역 정의」, 레코드 끝과 전체 길이 | 대표 Language에서 끝남. 전체 길이 26 | 26B 뒤에 바이트가 더 있다. 5.0.2.5 파일은 8B, 5.0.4.0 이상은 17B다. 의미는 모른다. | 아래 E23. `secd` 115개 모두 이 길이였다. |
 | 56   | 53쪽 (PDF 58쪽), 표 129 「구역 정의」, 번호 문단 모양 ID | 시작 값 기재 없음 | 보충: 문서 정보의 문단 번호(NUMBERING)를 1부터 가리킨다. 0은 없음으로 본다(추정). | 아래 E23, E57. 문단 번호가 없는 파일의 구역 35개는 모두 0, 있는 파일의 구역 80개는 모두 1이었다. 두 구역에 서로 다른 개요 번호를 고른 파일에서 각 구역이 2와 1로 자기 번호 모양을 가리켰다. |
@@ -118,6 +118,7 @@
 | 110  | 53쪽 (PDF 58쪽), 표 129 하위 레코드, 표 130 bit 29~31, 56쪽 (PDF 61쪽) 표 137 「바탕쪽 정보」 | 바탕쪽 정보 10B(텍스트 영역 폭·높이, 참조 BYTE 2개). 바탕쪽 종류와 bit 29 이상은 기재 없음 | 보충: 양쪽·짝수 쪽·홀수 쪽 바탕쪽은 `secd` 아래 쪽 테두리/배경 다음에 이 순서로 오고, 있음을 표 130 bit 29, 30, 31로 표시한다. 구역 마지막 쪽·임의의 쪽 바탕쪽은 `secd`가 아니라 구역 첫 문단 아래, 컨트롤 뒤에 LIST_HEADER와 형제 문단으로 오고 그 수를 표 129의 26B 뒤 영역 첫 2바이트에 쓴다. 바탕쪽 LIST_HEADER(34B)는 문단 리스트 헤더 8B, 텍스트 영역 폭·높이 HWPUNIT, 참조 BYTE 2개 뒤에 오프셋 18 UINT16(마지막 쪽 3, 임의의 쪽 n은 n + 3), 오프셋 22 플래그(bit 0 기존 바탕쪽과 겹치게, bit 1 인쇄할 때 맨 위로)가 온다. | 아래 E59. HWPX `hm:masterPage`의 `type`, `pageNumber`, `pageDuplicate`, `pageFront`와 대조했다. |
 | 111  | 61쪽 (PDF 66쪽), 4.3.10.2 표 138 「단 정의」, 표 139 「단 정의 속성」 | 단 너비가 동일하지 않으면 단의 개수만큼 단의 폭 WORD array[cnt](2×cnt). 전체 길이 12 + 2×cnt. 단 개수 1~255 | 너비가 다르면 간격 다음에 너비, 간격, 너비, …, 너비가 UINT16으로 번갈아 온다(2×cnt − 1개, 마지막 단의 간격은 없다). 전체 길이는 8 + 4×cnt(ctrlId 제외)다. 값은 HWPUNIT가 아니라 단 영역 폭에 대한 32768분율이고 한글은 합이 32768이 되게 쓴다. 너비가 다를 때도 앞의 「단 사이 간격」은 마지막으로 정한 같은 간격(HWPX `sameGap`)을 지닌다. 속성 bit 0~12는 명세와 같다. 한글 2024 대화상자는 A4(본문 폭 150mm)에서 단 개수 1~14만 받는다. 둘째 UINT16(bit 16~31)은 한글이 켜지 않지만 읽은 값을 다시 저장할 때 남긴다. | 아래 E60. `experiments/column-def`. HWPX `hp:colSz`의 `width`, `gap`과 같은 숫자다. |
 | 112  | 62쪽 (PDF 67쪽), 4.3.10.3 표 140 「머리말/꼬리말」, 표 141 「머리말/꼬리말 속성」 | CTRL_HEADER에 속성 UINT32, 텍스트 영역 폭·높이 HWPUNIT, 텍스트·번호 참조 BYTE 2개(14B). 속성 bit 0~1 적용 범위 0 양 쪽, 1 짝수 쪽만, 2 홀수 쪽만 | CTRL_HEADER에는 속성 UINT32 다음에 명세에 없는 id UINT32(HWPX `hp:header`·`hp:footer`의 `id`)가 온다(8B). 표 140의 텍스트 영역 폭·높이와 참조 BYTE 2개는 LIST_HEADER의 문단 리스트 헤더 8B 뒤에 있다(LIST_HEADER 34B, 바탕쪽과 같은 배치). 폭은 용지 폭 − 왼쪽·오른쪽 여백, 높이는 머리말 여백(머리말) 또는 꼬리말 여백(꼬리말)이다. 적용 범위 값은 명세와 같다. id는 한글이 만든 순서대로 1부터 매기고 구역을 넘어 이어진다. | 아래 E61. `experiments/header-footer`. HWPX `applyPageType`, `textWidth`, `textHeight`, `hasTextRef`, `hasNumRef`와 대조했다. |
+| 113  | 62쪽 (PDF 67쪽), 4.3.10.4 「각주/미주」 | 각주/미주는 문단 리스트 외에 속성을 갖지 않지만 8바이트를 serialize한다 | 한글 2024는 ctrlId 뒤에 16바이트를 쓴다. 번호 UINT16, 사용자 기호·앞 장식 문자·뒤 장식 문자 WCHAR, flag UINT32, instId UINT32이고 HWPX `hp:footNote`·`hp:endNote`의 `number`, `userChar`, `prefixChar`, `suffixChar`, `flag`, `instId`다. flag bit 0~7은 번호 모양(각주/미주 모양 표 134), bit 8은 쪽마다 새로 시작이다. 앞 12바이트는 주석 모양과 주석 문단의 자동 번호를 옮긴 값이라 한글이 저장할 때 다시 계산한다. flag bit 16~31과 instId는 그대로 둔다. LIST_HEADER는 16B(문단 리스트 헤더 8B + 0 8B)이고 문단은 LIST_HEADER 뒤 형제로 온다. | 아래 E62. `experiments/note-ctrl-header`. |
 
 ## 2026-10-28 실험 기록
 
@@ -1612,3 +1613,40 @@ HWPX의 `type`은 BOTH, EVEN, ODD, LAST_PAGE, OPTIONAL_PAGE였고, 임의의 쪽
 - 제본 여백이 폭에 들어가는지.
 - 머리말/꼬리말을 지우거나 옮길 때 id를 다시 매기는지.
 - 참조 바이트 2개가 0이 아닌 경우.
+
+
+### E62. 각주/미주 CTRL_HEADER
+
+저장소의 HWP 파일 중 각주/미주가 있는 것은 `experiments/section-def-fields`의 각주/미주 모양 표본 20개뿐이었다. 모두 Windows용 한글 2024(13.0.0.4226)가 저장한 HWP 5.1.2.0이고 CTRL_HEADER는 20B(ctrlId 뒤 16B), LIST_HEADER는 16B였다. 각주/미주 모양을 바꾼 파일끼리 비교하고, 그중 셋(`notes-base`, `foot-format-hash`, `foot-restart-page`)의 CTRL_HEADER 바이트를 고쳐 한글 자동화(COM)로 HWP와 HWPX로 다시 저장했다. 실험 파일은 `experiments/note-ctrl-header`에 있다.
+
+| 오프셋(ctrlId 뒤) | 자료형 | HWPX | 관찰 |
+| --- | --- | --- | --- |
+| 0 | UINT16 | `number` | 각주 1, 현재 구역부터 3이면 3, 미주 4부터면 4. 주석 문단 자동 번호의 번호와 같다 |
+| 2 | WCHAR | `userChar` | 번호 모양 `#,##,###` `0x23`, `*,**,***` `0x2A`, 기호 `@` `0x40` |
+| 4 | WCHAR | `prefixChar` | 장식 문자 `[` 일 때 `0x5B` |
+| 6 | WCHAR | `suffixChar` | 기본 `)` `0x29`, `]` 일 때 `0x5D`, 반복 기호면 0 |
+| 8 | UINT32 | `flag` | bit 0~7 번호 모양(0, `0x80` *,†,‡,§, `0x81` 사용자 기호), bit 8 쪽마다 새로 시작. 기본 0 |
+| 12 | UINT32 | `instId` | 각주 `0x4B391DF8`, 미주 `0x4B391DF9` |
+
+- HWPX는 0인 속성을 쓰지 않는다. 기본 각주는 `number="1" suffixChar="41" instId="1262034424"`, `foot-format-hash`는 `flag="385" number="1" userChar="35"`였다.
+- 앞 12바이트는 주석 모양(표 133, 134)과 주석 문단 자동 번호(`atno`)의 번호·기호·장식 문자를 옮긴 값이다. 각주 모양 "작게"(bit 12)와 "본문 아래"(bit 13), 단 위치는 들어가지 않는다.
+
+**다시 저장한 결과** (`notes-base`를 고침)
+
+| 고친 값 | 한글이 다시 저장한 값 |
+| --- | --- |
+| 각주 번호 7, 미주 번호 9 | 1, 1 |
+| 앞·뒤 장식 문자 `[`, `]` | 0, `)` |
+| 사용자 기호 `#`, flag bit 0~7 `0x81` | 0, 0 |
+| flag bit 8 | 0 |
+| flag bit 16~31 `0xABCD` | 그대로. HWPX `flag="2882338816"` |
+| instId `0x12345678` | 그대로. HWPX `instId="305419896"` |
+
+- 한글은 번호, 기호, 장식 문자, flag bit 0~8을 주석 모양과 자동 번호로 다시 계산한다. 고친 파일을 열어 화면 번호가 바뀌는지는 보지 않았다.
+- LIST_HEADER 16B는 문단 수 1, 속성 0, 0 8바이트였다. HWPX `hp:subList`의 `textWidth="0" textHeight="0"`으로 보인다. LIST_HEADER에 자식은 없고 문단이 형제로 온다.
+
+**확인하지 않은 것**
+
+- 각주를 여럿 넣거나 지울 때 instId를 매기는 규칙. 표본은 각주·미주 하나씩이고 instId는 연속한 두 값이었다.
+- flag bit 9~15. 한글이 켜는 경우를 보지 못했다.
+- 16바이트보다 짧은 CTRL_HEADER(명세의 8바이트)를 쓰는 한글 버전.

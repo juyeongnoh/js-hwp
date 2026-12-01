@@ -782,6 +782,27 @@ CTRL_HEADER 'head' / 'foot'   ctrlId 4B + 속성 UINT32 + id UINT32
 | 16, 17 | BYTE ×2 | 텍스트·번호 참조. 0만 봤다 |
 | 18 | | 16B. 0만 봤다 |
 
+### 각주/미주 (`fn  `, `en  `)
+
+근거는 `hwp-5.0-errata.md`의 정정 113과 E62에 있다. 명세 4.3.10.4는 8바이트를 쓴다고만 적었다.
+
+```
+CTRL_HEADER 'fn  ' / 'en  '   ctrlId 4B + 아래 16B
+  LIST_HEADER 16B             문단 리스트 헤더 8B + 0 8B
+  PARA_HEADER …               형제 문단. 첫 문단에 자동 번호(atno)
+```
+
+| 오프셋(ctrlId 뒤) | 자료형 | 설명 |
+| ------ | ------ | ---- |
+| 0 | UINT16 | 번호. HWPX `number` |
+| 2 | WCHAR | 사용자 기호. HWPX `userChar` |
+| 4 | WCHAR | 앞 장식 문자. HWPX `prefixChar` |
+| 6 | WCHAR | 뒤 장식 문자. HWPX `suffixChar` |
+| 8 | UINT32 | flag. bit 0~7 번호 모양, bit 8 쪽마다 새로 시작. HWPX `flag` |
+| 12 | UINT32 | 인스턴스 id. HWPX `instId` |
+
+- 오프셋 0~11은 주석 모양과 자동 번호를 옮긴 값이다. 한글은 저장할 때 다시 계산하므로(flag bit 16~31은 그대로 둔다) 코덱은 `numberCache`로 그대로 붙인다. instId는 `instanceId`로 읽고 쓴다.
+
 ### 메모
 
 근거는 `hwp-5.0-errata.md`의 정정 70, 71과 E28에 있다.
