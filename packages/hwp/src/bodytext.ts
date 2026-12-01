@@ -93,6 +93,12 @@ import {
 } from "./record.js";
 import { readFill, versionNumber, writeFill } from "./docinfo.js";
 import { CtrlId, SectionTag } from "./tags.js";
+import {
+  isPageControl,
+  pageControlCtrlId,
+  readPageControl,
+  writePageControl,
+} from "./page-controls.js";
 
 /** 문단 머리 단 나누기 종류에서 모델이 해석하는 비트: 0x04 쪽, 0x08 단 나누기. */
 const DIVIDE_SORT_KNOWN = 0x0c;
@@ -114,7 +120,7 @@ export const CONTROL_FORM: readonly ("char" | "inline" | "extended")[] = [
   "extended", // 0x0C 예약
   "char", // 0x0D 문단 끝(para break)
   "extended", // 0x0E 예약
-  "extended", // 0x0F 숨은 설명
+  "extended", // 0x0F 숨은 설명(명세 표 6). 한글은 0x17을 쓴다(정정 116)
   "extended", // 0x10 머리말/꼬리말
   "extended", // 0x11 각주/미주
   "extended", // 0x12 자동번호(각주, 표 등)
@@ -122,7 +128,7 @@ export const CONTROL_FORM: readonly ("char" | "inline" | "extended")[] = [
   "inline", // 0x14 예약
   "extended", // 0x15 페이지 컨트롤(감추기, 새 번호로 시작 등)
   "extended", // 0x16 책갈피/찾아보기 표식
-  "extended", // 0x17 덧말/글자 겹침
+  "extended", // 0x17 덧말/글자 겹침/숨은 설명
   "char", // 0x18 하이픈
   "char", // 0x19 예약
   "char", // 0x1A 예약
@@ -153,6 +159,8 @@ export const CHAR_TITLE_MARK = 0x08;
 export const CHAR_FIELD_START = 0x03;
 export const CHAR_FIELD_END = 0x04;
 export const CHAR_OBJECT = 0x0b;
+/** 숨은 설명. 명세 표 6은 0x0F지만 한글은 0x17을 쓴다(정정 116). */
+export const CHAR_HIDDEN_COMMENT = 0x17;
 
 /** 네 글자 컨트롤 id를 읽으면서 디스크상 바이트 역순을 되돌린다. */
 export function readCtrlId(value: number): string {
@@ -437,6 +445,9 @@ function readParaText(
       const control = node ? readControl(node, context, section) : undefined;
       // 모르는 컨트롤은 텍스트의 제어 문자도 원본대로 다시 쓴다.
       if (control?.type === "unknown") control.charCode = code;
+      // 숨은 설명의 제어 문자는 한글이 읽은 값을 그대로 둔다(정정 116).
+      if (control?.type === "hiddenComment" && code !== CHAR_HIDDEN_COMMENT)
+        control.charCode = code;
       // 필드는 텍스트 쪽 ctrlId가 CTRL_HEADER와 다를 수 있다(정오표 71).
       if (control?.type === "fieldBegin") {
         control.textData = textData(view, start);
@@ -570,17 +581,14 @@ function readControl(
       if (reader.hasMore()) control.trailing = reader.rest();
       return control;
     }
-    case CtrlId.Bookmark:
-      return { type: "bookmark", name: readBookmarkName(node) };
-    case CtrlId.AutoNumber:
-      return readAutoNumber(reader);
-    case CtrlId.PageHiding:
-      return readPageHiding(reader.optionalUint32());
     case CtrlId.DrawingObject:
       return readDrawingObject(node, context);
-    default:
+    default: {
       if (ctrlId.startsWith("%"))
         return readField(ctrlId, node, reader, context);
+      const control = readPageControl(ctrlId, reader, node);
+      if (control) return control;
+    }
   }
   return {
     type: "unknown",
@@ -677,15 +685,6 @@ const FIELD_KIND_BY_CTRL_ID: Record<string, number> = {
   [CtrlId.FieldPrivateInfo]: 23,
   [CtrlId.FieldTableOfContents]: 24,
 };
-
-function readBookmarkName(node: RecordNode): string {
-  const dataNode = childWithTag(node, SectionTag.CtrlData);
-  if (!dataNode) return "";
-  const reader = new ByteReader(dataNode.payload);
-  // 책갈피 이름은 파라미터 셋 안에 있다. 첫 문자열이 그것이다.
-  reader.optionalUint32();
-  return reader.optionalString();
-}
 
 /**
  * 문단 리스트 헤더(표 65)를 읽은 결과. 문단 수는 명세의 INT16이 아니라 INT32이고, 속성 UINT32는
@@ -842,50 +841,6 @@ function readNestedParagraphs(
     ? list.paragraphs
     : [{ paraShapeId: 0, styleId: 0, runs: [{ charShapeId: 0, items: [] }] }];
   return { ...list, paragraphs };
-}
-
-/** 표 143 bit 0~12. */
-const AUTO_NUMBER_KNOWN = 0x1fff;
-
-/** 표 142. 앞뒤 장식은 한 글자다. */
-function readAutoNumber(reader: ByteReader): Control {
-  const props = reader.optionalUint32();
-  const control: Extract<Control, { type: "autoNumber" }> = {
-    type: "autoNumber",
-    numberKind: bits(props, 0, 3),
-    numberFormat: bits(props, 4, 11),
-  };
-  const number = reader.optionalUint16();
-  const userChar = reader.optionalUint16();
-  const prefix = reader.optionalUint16();
-  const suffix = reader.optionalUint16();
-  if (number) control.number = number;
-  if (userChar) control.userChar = String.fromCharCode(userChar);
-  if (prefix) control.prefix = String.fromCharCode(prefix);
-  if (suffix) control.suffix = String.fromCharCode(suffix);
-  if (bit(props, 12)) control.supscript = true;
-  const unknownBits = (props & ~AUTO_NUMBER_KNOWN) >>> 0;
-  if (unknownBits) control.unknownBits = unknownBits;
-  return control;
-}
-
-/** 표 145 bit 0~5(정오표 E24). */
-const PAGE_HIDING_KNOWN = 0x3f;
-
-/** 표 145. 속성은 명세의 2바이트가 아니라 4바이트다(정오표 62). */
-function readPageHiding(props: number): Control {
-  const control: Extract<Control, { type: "pageHiding" }> = {
-    type: "pageHiding",
-  };
-  if (bit(props, 0)) control.hideHeader = true;
-  if (bit(props, 1)) control.hideFooter = true;
-  if (bit(props, 2)) control.hideMasterPage = true;
-  if (bit(props, 3)) control.hideBorder = true;
-  if (bit(props, 4)) control.hideFill = true;
-  if (bit(props, 5)) control.hidePageNumber = true;
-  const unknownBits = (props & ~PAGE_HIDING_KNOWN) >>> 0;
-  if (unknownBits) control.unknownBits = unknownBits;
-  return control;
 }
 
 /** 표 130에서 모델이 이름으로 다루는 비트: 0~5, 8~9, 19, 20~21, 22(정오표 E23, E25, E26, E57). */
@@ -2804,18 +2759,14 @@ function ctrlIdFor(control: Control): string {
       return CtrlId.Endnote;
     case "hiddenComment":
       return CtrlId.HiddenComment;
-    case "bookmark":
-      return CtrlId.Bookmark;
-    case "pageHiding":
-      return CtrlId.PageHiding;
-    case "autoNumber":
-      return CtrlId.AutoNumber;
     case "fieldBegin":
       return fieldCtrlId(control);
     case "unknown":
       return control.ctrlId;
     default:
-      return CtrlId.DrawingObject;
+      return isPageControl(control)
+        ? pageControlCtrlId(control)
+        : CtrlId.DrawingObject;
   }
 }
 
@@ -2841,8 +2792,8 @@ function controlCharFor(control: Control): number {
     case "endnote":
       return 0x11;
     case "autoNumber":
-    case "newNumber":
       return 0x12;
+    case "newNumber":
     case "pageNumberPosition":
     case "pageHiding":
     case "pageOddEvenAdjust":
@@ -2854,7 +2805,7 @@ function controlCharFor(control: Control): number {
     case "compose":
       return 0x17;
     case "hiddenComment":
-      return 0x0f;
+      return control.charCode ?? CHAR_HIDDEN_COMMENT;
     case "fieldBegin":
       return CHAR_FIELD_START;
     case "unknown":
@@ -3081,14 +3032,6 @@ function writeControl(
       });
       return;
     }
-    case "bookmark": {
-      const header = new ByteWriter().uint32(writeCtrlId(CtrlId.Bookmark));
-      writer.nested(SectionTag.CtrlHeader, header, () => {
-        const data = new ByteWriter().uint32(0).string(control.name);
-        writer.write(SectionTag.CtrlData, data);
-      });
-      return;
-    }
     case "fieldBegin": {
       let props = (control.unknownBits ?? 0) & ~FIELD_KNOWN;
       props = setBit(props, 0, control.editable);
@@ -3116,43 +3059,18 @@ function writeControl(
     case "container":
       writeDrawingObject(writer, doc, control);
       return;
-    case "autoNumber": {
-      let props = (control.unknownBits ?? 0) & ~AUTO_NUMBER_KNOWN;
-      props = setBits(props, 0, 3, control.numberKind);
-      props = setBits(props, 4, 11, control.numberFormat);
-      props = setBit(props, 12, control.supscript);
-      const char = (value: string | undefined): number =>
-        value?.charCodeAt(0) ?? 0;
-      writer.write(
-        SectionTag.CtrlHeader,
-        new ByteWriter()
-          .uint32(writeCtrlId(CtrlId.AutoNumber))
-          .uint32(props)
-          .uint16(control.number ?? 1)
-          .uint16(char(control.userChar))
-          .uint16(char(control.prefix))
-          .uint16(char(control.suffix)),
-      );
-      return;
-    }
-    case "pageHiding": {
-      let props = (control.unknownBits ?? 0) & ~PAGE_HIDING_KNOWN;
-      props = setBit(props, 0, control.hideHeader);
-      props = setBit(props, 1, control.hideFooter);
-      props = setBit(props, 2, control.hideMasterPage);
-      props = setBit(props, 3, control.hideBorder);
-      props = setBit(props, 4, control.hideFill);
-      props = setBit(props, 5, control.hidePageNumber);
-      writer.write(
-        SectionTag.CtrlHeader,
-        new ByteWriter().uint32(writeCtrlId(CtrlId.PageHiding)).uint32(props),
-      );
-      return;
-    }
     case "unknown":
       writeUnknownControl(writer, doc, control);
       return;
     default:
+      if (isPageControl(control)) {
+        writePageControl(
+          writer,
+          new ByteWriter().uint32(writeCtrlId(pageControlCtrlId(control))),
+          control,
+        );
+        return;
+      }
       writer.write(
         SectionTag.CtrlHeader,
         new ByteWriter().uint32(writeCtrlId(CtrlId.DrawingObject)),

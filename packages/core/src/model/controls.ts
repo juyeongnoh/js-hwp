@@ -9,6 +9,7 @@
 
 import type { Rgb } from "./color.js";
 import type {
+  Align,
   Fill,
   ImageEffect,
   LineStyle,
@@ -1128,33 +1129,53 @@ export enum AutoNumberKind {
   Picture = 3,
   Table = 4,
   Equation = 5,
+  /** 6: 전체 쪽 수. 명세 표 143에 없다. 한글은 HWPX `numType="TOTAL_PAGE"`로 읽는다(정오표 E63). */
   TotalPage = 6,
 }
 
-/** 자동 번호(표 142). 비트의 뜻은 명세(표 143)를 따랐고 한글로 확인하지 않았다. */
+/**
+ * 자동 번호(표 142, 143). ctrlId 뒤 12바이트를 한글로 확인했다(정오표 E63). 쪽 번호 넣기, 캡션의 그림·표
+ * 번호, 각주·미주 문단의 번호가 이 컨트롤이다. HWPX `hp:autoNum`의 `num`, `numType`과
+ * `hp:autoNumFormat`의 `type`, `userChar`, `prefixChar`, `suffixChar`, `supscript`다.
+ */
 export interface AutoNumberControl {
   type: "autoNumber";
+  /** bit 0~3. */
   numberKind: AutoNumberKind;
+  /** bit 4~11. 표 134의 번호 모양. */
   numberFormat: NumberFormat;
-  /** 번호. 한글은 1을 쓴다. */
+  /** 번호(UINT16). 한글은 다시 저장할 때 그대로 둔다. 없으면 1로 쓴다. */
   number?: number;
-  /** 번호 모양이 사용자 지정 문자일 때의 문자. */
+  /** 번호 모양이 사용자 지정 문자일 때의 문자(WCHAR 하나). */
   userChar?: string;
-  /** 번호 앞뒤에 놓는 텍스트. 예: `- 3 -`을 만드는 `-` `-`. */
+  /** 번호 앞·뒤 장식 문자(WCHAR 하나씩). 각주 번호는 주석 모양의 장식 문자를 옮긴 것이다. */
   prefix?: string;
   suffix?: string;
-  /** 각주 표시가 기본으로 받는 위 첨자 서식을 끈다. */
+  /** bit 12. 번호를 위 첨자로 쓴다. 각주는 주석 모양 대화상자의 번호 속성 "작게"다. */
   supscript?: boolean;
-  /** 속성에서 모델이 해석하지 않는 비트(bit 13 이상). 쓸 때 OR로 합친다. */
+  /** 속성에서 모델이 해석하지 않는 비트(bit 13 이상). 한글은 그대로 둔다. 쓸 때 OR로 합친다. */
   unknownBits?: number;
+  /** CTRL_HEADER에서 12바이트 뒤의 바이트. 한글은 쓰지 않고 다시 저장하면 버린다. 그대로 붙인다. */
+  trailing?: Uint8Array;
 }
 
+/**
+ * 새 번호 지정(표 144). 한글 "새 번호로 시작" 대화상자와 쪽 번호 매기기의 시작 번호가 만든다(정오표 E63).
+ * HWPX `hp:newNum`의 `numType`, `num`이다.
+ */
 export interface NewNumberControl {
   type: "newNumber";
+  /** bit 0~3. 대화상자는 0~5를 만든다. */
   numberKind: AutoNumberKind;
+  /** 번호(UINT16). 대화상자는 0~65535를 받는다. */
   startNumber: number;
+  /** 속성에서 모델이 해석하지 않는 비트(bit 4 이상). 한글은 그대로 둔다. 쓸 때 OR로 합친다. */
+  unknownBits?: number;
+  /** CTRL_HEADER에서 번호 뒤의 바이트. 한글은 쓰지 않고 다시 저장하면 버린다. 그대로 붙인다. */
+  trailing?: Uint8Array;
 }
 
+/** 쪽 번호 위치(표 148 bit 8~11). HWPX `hp:pageNum`의 `pos`다. */
 export enum PageNumberPosition {
   None = 0,
   TopLeft = 1,
@@ -1169,13 +1190,32 @@ export enum PageNumberPosition {
   InsideBottom = 10,
 }
 
+/**
+ * 쪽 번호 위치(표 147, 148). 한글 "쪽 번호 매기기" 대화상자가 만든다(정오표 E63). HWPX `hp:pageNum`의
+ * `pos`, `formatType`, `sideChar`다. 시작 번호는 이 컨트롤이 아니라 따로 넣는 새 번호 지정(`newNumber`)이다.
+ */
 export interface PageNumberPositionControl {
   type: "pageNumberPosition";
+  /** bit 8~11. */
   position: PageNumberPosition;
+  /** bit 0~7. 표 134의 번호 모양. */
   numberFormat: NumberFormat;
+  /**
+   * 사용자 기호, 앞·뒤 장식 문자(WCHAR 하나씩). 한글 대화상자는 만들지 않고 0을 쓴다. HWPX에는 없다.
+   * 파일에 있으면 한글은 그대로 둔다.
+   */
+  userChar?: string;
   prefix?: string;
   suffix?: string;
-  charShapeId?: number;
+  /**
+   * 넷째 WCHAR. 명세는 항상 "-"라고 적었지만, 대화상자의 "줄표 넣기"를 끄면 0을 쓴다. HWPX `sideChar`다.
+   * 없으면 0을 쓴다.
+   */
+  sideChar?: string;
+  /** 속성에서 모델이 해석하지 않는 비트(bit 12 이상). 한글은 그대로 둔다. 쓸 때 OR로 합친다. */
+  unknownBits?: number;
+  /** CTRL_HEADER에서 12바이트 뒤의 바이트. 그대로 붙인다. */
+  trailing?: Uint8Array;
 }
 
 /** 현재 쪽만 감추기(표 145). 비트 0~5를 한글로 확인했다(정오표 E24). */
@@ -1189,23 +1229,63 @@ export interface PageHidingControl {
   hidePageNumber?: boolean;
   /** 속성에서 모델이 해석하지 않는 비트(bit 6 이상). 쓸 때 OR로 합친다. */
   unknownBits?: number;
+  /** CTRL_HEADER에서 속성 뒤의 바이트. 그대로 붙인다. */
+  trailing?: Uint8Array;
 }
 
+/** 홀/짝수 조정의 적용 쪽(표 146 bit 0~1). HWPX `hp:pageNumCtrl`의 `pageStartsOn`이다. */
+export enum PageStartsOn {
+  Both = 0,
+  Even = 1,
+  Odd = 2,
+}
+
+/**
+ * 홀/짝수 조정(표 146). 한글 2024에는 이 컨트롤을 만드는 메뉴와 액션이 없다. 바이트를 고친 파일을 한글은
+ * 그대로 읽고 다시 저장한다(정오표 E63).
+ */
 export interface PageOddEvenAdjustControl {
   type: "pageOddEvenAdjust";
-  /** 0 = 양쪽, 1 = 짝수 쪽만, 2 = 홀수 쪽만. */
-  kind: number;
+  /** bit 0~1. */
+  pageStartsOn: PageStartsOn;
+  /** 속성에서 모델이 해석하지 않는 비트(bit 2 이상). 한글은 그대로 둔다. 쓸 때 OR로 합친다. */
+  unknownBits?: number;
+  /** CTRL_HEADER에서 속성 뒤의 바이트. 그대로 붙인다. */
+  trailing?: Uint8Array;
 }
 
+/**
+ * 찾아보기 표식(표 149). 한글 "색인 표시" 대화상자가 만든다. HWPX `hp:indexmark`의 `firstKey`,
+ * `secondKey`다(정오표 정정 114, E63).
+ */
 export interface IndexMarkControl {
   type: "indexMark";
   keyword1: string;
+  /** 두 번째 낱말. 없으면 빈 문자열로 쓴다. */
   keyword2?: string;
+  /**
+   * 두 번째 낱말 뒤의 바이트. 명세는 UINT16 dummy라고 적었지만 한글은 4바이트를 쓴다. 새로 넣을 때
+   * `FF FF FF FF`, 파일을 열어 다시 저장할 때 0을 쓴다. 없으면 `FF FF FF FF`를 쓴다.
+   */
+  trailing?: Uint8Array;
 }
 
+/**
+ * 책갈피(4.3.10.11). 이름은 CTRL_HEADER 아래 CTRL_DATA의 파라미터 셋(ID 0x021B)에 아이템 0x4000(문자열)으로
+ * 있다(정오표 정정 115, E63). 블록 책갈피는 이 컨트롤이 아니라 필드(`%bmk`)다.
+ */
 export interface BookmarkControl {
   type: "bookmark";
   name: string;
+  /** CTRL_HEADER에서 ctrlId 뒤의 바이트. 한글은 쓰지 않고 다시 저장하면 버린다. 그대로 붙인다. */
+  trailing?: Uint8Array;
+  /**
+   * CTRL_DATA가 책갈피 이름 하나만 담은 파라미터 셋으로 읽히지 않을 때 그 페이로드 전체. 있으면
+   * {@link name} 대신 그대로 쓴다. 한글이 만든 파일에는 없다.
+   */
+  ctrlData?: Uint8Array;
+  /** CTRL_DATA에서 이름 아이템 뒤의 바이트. 한글은 다시 저장하면 버린다. 그대로 붙인다. */
+  ctrlDataTrailing?: Uint8Array;
 }
 
 // ---------------------------------------------------------------------------
@@ -1287,32 +1367,103 @@ export interface FieldEndControl {
 // 그 밖의 텍스트 컨트롤
 // ---------------------------------------------------------------------------
 
-/** 덧말 — 텍스트 구간의 위나 아래에 붙는 루비 같은 주석. */
+/** 덧말의 위치(표 151). HWPX `hp:dutmal`의 `posType`이다. */
+export enum DutmalPosition {
+  Top = 0,
+  Bottom = 1,
+  /** 명세의 "가운데". 한글 대화상자는 만들지 않고, HWPX에는 이 값을 나타낼 `posType`이 없다. */
+  Center = 2,
+}
+
+/**
+ * 덧말(표 151). 한글 "덧말 넣기" 대화상자가 만든다. 필드는 명세 순서와 같고 두 문자열의 길이만 가변이다
+ * (정오표 E63). HWPX `hp:dutmal`의 `mainText`, `subText`, `posType`, `szRatio`, `option`, `styleIDRef`,
+ * `align`이다.
+ */
 export interface DutmalControl {
   type: "dutmal";
   mainText: string;
   subText: string;
-  /** 0 = 위, 1 = 아래. */
-  position: number;
+  /** UINT32. 대화상자는 위(0)와 아래(1)만 만든다. */
+  position: DutmalPosition;
+  /** 덧말 글자 크기 비율(UINT32, %). 대화상자는 0을 쓴다. 없으면 0을 쓴다. */
   fontSizeRatio?: number;
-  align?: number;
+  /** option bit 2. 대화상자에서 덧말 스타일을 "(없음)" 말고 골랐다. */
+  applyStyle?: boolean;
+  /** 덧말 스타일 ID(UINT32, 0부터). {@link applyStyle}이 없으면 한글은 0을 쓴다. */
+  styleId?: number;
+  /** 정렬(UINT32). 문단 정렬과 같은 값이다. 대화상자는 가운데(3)를 쓴다. 없으면 3을 쓴다. */
+  align?: Align;
+  /** option에서 모델이 해석하지 않는 비트(bit 2 말고 전부). 한글은 그대로 둔다. 쓸 때 OR로 합친다. */
+  unknownOptionBits?: number;
+  /** CTRL_HEADER에서 정렬 뒤의 바이트. 한글은 다시 저장하면 버린다. 그대로 붙인다. */
+  trailing?: Uint8Array;
 }
 
-/** 겹침 문자 — 여러 글자를 한 글리프 상자에 합친 것. */
+/** 글자 겹치기의 겹치기 종류(표 150 테두리 타입). 한글 대화상자의 14가지이고 HWPX `circleType`이다. */
+export enum ComposeCircleType {
+  /** 모양 없이 글자만 겹친다. HWPX `CHAR`. */
+  Char = 0,
+  Circle = 1,
+  ReversalCircle = 2,
+  Rectangle = 3,
+  ReversalRectangle = 4,
+  Triangle = 5,
+  ReversalTriangle = 6,
+  Light = 7,
+  Rhombus = 8,
+  ReversalRhombus = 9,
+  RoundedRectangle = 10,
+  EmptyCirculateTriangle = 11,
+  ThinCirculateTriangle = 12,
+  ThickCirculateTriangle = 13,
+}
+
+/**
+ * 글자 겹치기(표 150). 한글 "글자 겹치기" 대화상자가 만든다(정오표 E63). 레코드 배치는 명세와 같다.
+ * HWPX `hp:compose`의 `circleType`, `charSz`, `composeType`, `charPrCnt`, `hp:charPr`다.
+ */
 export interface ComposeControl {
   type: "compose";
+  /**
+   * 레코드의 "겹칠 글자" 그대로. 한글은 대화상자에 넣은 글자를 그대로 쓰지 않고 바꿔 쓴다. 겹치기 종류의
+   * 모양 글자를 앞에 두거나(모양 없음은 U+3000, 삼각형은 U+25B3), 모양과 글자를 합친 문자(①, 또는 U+F0289
+   * 같은 PUA 문자)로 쓴다. HWPX `composeText`는 바꾸기 전 글자다.
+   */
   chars: string;
-  /** 0 = 원, 1 = 반전 원, … */
-  composeKind: number;
-  charSize?: number;
-  charShapeIds?: number[];
+  /** 테두리 타입(UINT8). 대화상자는 0~13을 만든다. */
+  circleType: ComposeCircleType;
+  /**
+   * 내부 글자 크기(INT8). 대화상자의 글자 크기 조절 50~150%(10% 단위)가 −8~2다(100%는 −3). 한글은 2보다
+   * 큰 값을 2로 읽는다.
+   */
+  charSize: number;
+  /**
+   * 테두리 내부 글자 펼침(UINT8). 대화상자의 "모양 안에 글자 겹치기"를 켜면 1(HWPX `OVERLAP`), 끄면
+   * 0(`SPREAD`).
+   */
+  composeType: number;
+  /**
+   * 테두리 내부 글자의 글자 모양 ID(UINT32, 0부터). 한글은 항상 10칸을 쓰고 빈 칸은 −1(0xFFFFFFFF)이다.
+   * 개수가 10이 아닌 레코드를 한글은 10칸으로 다시 쓴다.
+   */
+  charShapeIds: number[];
+  /** CTRL_HEADER에서 글자 모양 ID 배열 뒤의 바이트. 그대로 붙인다. */
+  trailing?: Uint8Array;
 }
 
-/** 숨은 설명. */
+/**
+ * 숨은 설명(4.3.10.14). CTRL_HEADER는 ctrlId만, LIST_HEADER는 16바이트(헤더 8바이트 + 0 8바이트)다(정오표 E63).
+ */
 export interface HiddenCommentControl extends ParagraphList {
   type: "hiddenComment";
-  /** CTRL_HEADER에서 ctrlId 뒤의 바이트. */
+  /** CTRL_HEADER에서 ctrlId 뒤의 바이트. 한글은 다시 저장하면 버린다. 그대로 붙인다. */
   trailing?: Uint8Array;
+  /**
+   * 문단 텍스트에서 이 컨트롤을 가리키는 제어 문자. 명세 표 6은 15(0x0F)지만 한글은 23(0x17)을 쓰고,
+   * 읽은 값은 그대로 둔다(정정 116). 없으면 23으로 쓴다.
+   */
+  charCode?: number;
   /** LIST_HEADER에서 문단 리스트 헤더 8바이트 뒤의 바이트. 해석하지 않고 그대로 붙인다. */
   listTrailing?: Uint8Array;
 }

@@ -305,7 +305,7 @@ PARA_HEADER (0)
   └ …
 ```
 
-**표 셀의 문단은 LIST_HEADER와 같은 레벨의 형제다.** 어느 셀의 문단인지는 LIST_HEADER의 문단 수로 센다. 꼬리말과 바탕쪽의 리스트도 같은 모양이다. 머리말·각주·미주·숨은 설명은 확인하지 않았다.
+**표 셀의 문단은 LIST_HEADER와 같은 레벨의 형제다.** 어느 셀의 문단인지는 LIST_HEADER의 문단 수로 센다. 꼬리말과 바탕쪽의 리스트도 같은 모양이다. 머리말(정정 112), 각주·미주(정정 113), 숨은 설명(E63)도 같다.
 
 ### 문단 헤더
 
@@ -802,6 +802,38 @@ CTRL_HEADER 'fn  ' / 'en  '   ctrlId 4B + 아래 16B
 | 12 | UINT32 | 인스턴스 id. HWPX `instId` |
 
 - 오프셋 0~11은 주석 모양과 자동 번호를 옮긴 값이다. 한글은 저장할 때 다시 계산하므로(flag bit 16~31은 그대로 둔다) 코덱은 `numberCache`로 그대로 붙인다. instId는 `instanceId`로 읽고 쓴다.
+
+### 문단 리스트 밖의 글자 컨트롤 (`atno`, `nwno`, `pghd`, `pgct`, `pgnp`, `idxm`, `bokm`, `tcps`, `tdut`)
+
+근거는 `hwp-5.0-errata.md`의 정정 62, 114~119와 E24, E63에 있다. 모두 CTRL_HEADER 하나이고(책갈피는 CTRL_DATA 자식 하나) 오프셋은 ctrlId 뒤 기준이다. 한글은 필드 뒤에 덧붙인 바이트를 다시 저장할 때 버리고, 모르는 비트는 그대로 둔다.
+
+| 컨트롤 | 제어 문자 | ctrlId 뒤 | HWPX |
+| ------ | --------- | --------- | ---- |
+| 자동 번호 `atno` | 0x12 | 속성 UINT32(bit 0~3 번호 종류 0~6, bit 4~11 번호 모양(표 134), bit 12 위 첨자), 번호 UINT16, 사용자 기호·앞·뒤 장식 WCHAR (12B) | `hp:autoNum num numType` + `hp:autoNumFormat type userChar prefixChar suffixChar supscript` |
+| 새 번호 지정 `nwno` | 0x15 | 속성 UINT32(bit 0~3 번호 종류 0~6), 번호 UINT16 (6B) | `hp:newNum numType num` |
+| 감추기 `pghd` | 0x15 | 속성 UINT32(bit 0~5 머리말·꼬리말·바탕쪽·테두리·배경·쪽 번호) (4B) | `hp:pageHiding` |
+| 홀/짝수 조정 `pgct` | 0x15 | 속성 UINT32(bit 0~1: 0 양쪽, 1 짝수, 2 홀수) (4B) | `hp:pageNumCtrl pageStartsOn` |
+| 쪽 번호 위치 `pgnp` | 0x15 | 속성 UINT32(bit 0~7 번호 모양(표 134), bit 8~11 위치 0~10), 사용자 기호·앞·뒤 장식·줄표 WCHAR (12B) | `hp:pageNum pos formatType sideChar`. 사용자 기호·장식은 없다 |
+| 찾아보기 표식 `idxm` | 0x16 | 낱말 1, 낱말 2(WORD 길이 + WCHAR), 4바이트(새로 넣으면 `FF FF FF FF`, 다시 저장하면 0) | `hp:indexmark` `firstKey`, `secondKey` |
+| 책갈피 `bokm` | 0x16 | 없음. CTRL_DATA: 셋 ID `0x021B`, 개수 1, 0 2B, 아이템 ID `0x4000`, 종류 1(BSTR), 이름(WORD 길이 + WCHAR) | `hp:bookmark name` |
+| 글자 겹침 `tcps` | 0x17 | 겹칠 글자(WORD 길이 + WCHAR), 테두리 타입 UINT8(0~13), 내부 글자 크기 INT8(−8~2 = 50~150%), 펼침 UINT8(0 `SPREAD`, 1 `OVERLAP`), 개수 UINT8(10), 글자 모양 ID UINT32 × 개수(빈 칸 `0xFFFFFFFF`) | `hp:compose circleType charSz composeType charPrCnt` + `hp:charPr` |
+| 덧말 `tdut` | 0x17 | 본말, 덧말(WORD 길이 + WCHAR), 위치 UINT32(0 위, 1 아래, 2 가운데), 크기 비율 UINT32, option UINT32(bit 2 스타일 적용), 스타일 ID UINT32, 정렬 UINT32(문단 정렬 값) | `hp:dutmal posType szRatio option styleIDRef align` |
+
+- 글자 겹침의 겹칠 글자는 한글이 바꾼 문자열이다. 모양 글자(U+3000, U+25B3 등)를 앞에 두거나 모양과 글자를 합친 문자(①, U+F0289 같은 PUA)로 쓴다. HWPX `composeText`는 바꾸기 전 글자다. 코덱은 레코드 값을 `chars`로 그대로 둔다.
+- 쪽 번호 매기기의 시작 번호는 `pgnp`가 아니라 따로 넣는 `nwno`다.
+- 블록 책갈피는 `bokm`이 아니라 필드 `%bmk`다.
+
+### 숨은 설명 (`tcmt`)
+
+근거는 `hwp-5.0-errata.md`의 정정 116과 E63에 있다.
+
+```
+CTRL_HEADER 'tcmt'   ctrlId 4B만
+  LIST_HEADER 16B    문단 리스트 헤더 8B + 0 8B
+  PARA_HEADER …      형제 문단
+```
+
+- 문단 텍스트의 제어 문자는 명세 표 6의 0x0F가 아니라 0x17이다. 문단 헤더 컨트롤 마스크는 bit 23이 켜진다. 0x0F로 쓴 파일도 한글은 그대로 읽고 다시 저장한다.
 
 ### 메모
 
