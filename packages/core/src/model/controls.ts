@@ -1482,7 +1482,7 @@ export const HyperlinkUpdateKind = {
 /**
  * 필드는 텍스트 구간에 걸쳐 있다. 바이너리 포맷에서는 `fieldBegin` /
  * `fieldEnd` 제어 문자 쌍이고, HWPX도 같은 방식으로 모델링한다. 이 모델은
- * 왕복이 정확하도록 쌍을 유지하지만, 빌더 API는 둘을 한꺼번에 내보내는
+ * 왕복이 정확하도록 쌍을 유지하지만, `createHyperlink`는 둘을 한꺼번에 내보내는
  * 편의 기능을 제공한다.
  *
  * 필드 시작 CTRL_HEADER(표 152)는 속성, 기타 속성, 명령, 고유 아이디 뒤에 명세에 없는 UINT32(`zOrder`)가

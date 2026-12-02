@@ -2,7 +2,10 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   CaptionSide,
-  DocumentBuilder,
+  createDocument,
+  createPicture,
+  createTable,
+  type TableOptions,
   ListLineWrap,
   NumberingKind,
   RelativeTo,
@@ -11,6 +14,7 @@ import {
   VerticalAlign,
   type Control,
 } from '@js-hwp/core'
+import { docWith } from './helpers.js'
 import CFB from 'cfb'
 import { describe, expect, it } from 'vitest'
 import { maybeInflate } from '../src/compress.js'
@@ -162,7 +166,7 @@ describe('개체 캡션', () => {
 
   it('그림 캡션을 SHAPE_COMPONENT 앞에 쓰고 다시 읽는다', () => {
     const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-    const doc = new DocumentBuilder().image(png, { width: 1000, height: 1000, caption: '그림 캡션' }).build()
+    const doc = docWith((doc) => [createPicture(doc, png, { width: 1000, height: 1000, caption: '그림 캡션' })])
     const bytes = serializeHwp(doc)
     const props = Number.parseInt(objectHeaders(bytes)[0]!.slice(8, 16).match(/../g)!.reverse().join(''), 16)
     expect((props >>> 29) & 1).toBe(1)
@@ -171,8 +175,8 @@ describe('개체 캡션', () => {
   })
 
   it('캡션이 있는 표만 bit 29를 켜고 TABLE 앞에 캡션을 쓴다', () => {
-    const withCaption = serializeHwp(new DocumentBuilder().table([['셀']], { caption: '표 캡션' }).build())
-    const without = serializeHwp(new DocumentBuilder().table([['셀']]).build())
+    const withCaption = serializeHwp(docWith((doc) => [createTable(doc, [['셀']], { caption: '표 캡션' })]))
+    const without = serializeHwp(docWith((doc) => [createTable(doc, [['셀']])]))
     const props = (bytes: Uint8Array) => Number.parseInt(objectHeaders(bytes)[0]!.slice(8, 16).match(/../g)!.reverse().join(''), 16)
     expect((props(withCaption) >>> 29) & 1).toBe(1)
     expect((props(without) >>> 29) & 1).toBe(0)
@@ -206,7 +210,7 @@ describe('캡션 리스트 속성 (표 65, experiments/caption-list-properties)'
 
   it('새 캡션은 세로 정렬 위(0)로, 고친 세로 정렬은 bit 5~6으로 쓴다', () => {
     const listProps = (bytes: Uint8Array) => tableCaptionRecords(bytes)[0]!.split(':')[2]!.slice(8, 16)
-    const doc = new DocumentBuilder().table([['셀']], { caption: '캡션' }).build()
+    const doc = docWith((doc) => [createTable(doc, [['셀']], { caption: '캡션' })])
     expect(listProps(serializeHwp(doc))).toBe('00000000')
     const table = doc.sections[0]!.paragraphs[0]!.runs[0]!.items[0]
     if (table?.type !== 'table') throw new Error('표가 없다')
@@ -277,7 +281,7 @@ describe('캡션 8방향 (experiments/caption-positions, E55)', () => {
     ['right-center', 0x20, 1],
     ['right-bottom', 0x40, 1],
   ] as const)('편집 API의 %s 캡션을 한글처럼 쓴다', (position, list, captionProps) => {
-    const doc = new DocumentBuilder().table([['셀']], { caption: { text: '캡션', position } }).build()
+    const doc = docWith((doc) => [createTable(doc, [['셀']], { caption: { text: '캡션', position } })])
     const table = doc.sections[0]!.paragraphs[0]!.runs[0]!.items[0]
     if (table?.type !== 'table') throw new Error('표가 없다')
     const side = position.startsWith('left') || position.startsWith('right')
@@ -286,8 +290,8 @@ describe('캡션 8방향 (experiments/caption-positions, E55)', () => {
   })
 
   it('한 줄로 입력은 bit 3, 여백 부분까지 너비 확대는 bit 2와 바깥 여백을 더한 최대 길이로 쓴다', () => {
-    const build = (caption: Parameters<DocumentBuilder['table']>[1]) => {
-      const doc = new DocumentBuilder().table([['셀']], caption).build()
+    const build = (caption: TableOptions) => {
+      const doc = docWith((doc) => [createTable(doc, [['셀']], caption)])
       const table = doc.sections[0]!.paragraphs[0]!.runs[0]!.items[0]
       if (table?.type !== 'table') throw new Error('표가 없다')
       return { doc, placement: table.placement }
@@ -300,7 +304,7 @@ describe('캡션 8방향 (experiments/caption-positions, E55)', () => {
   })
 
   it('여백 부분까지 너비 확대는 왼쪽·오른쪽 캡션에서 받지 않는다', () => {
-    expect(() => new DocumentBuilder().table([['셀']], { caption: { text: '캡션', position: 'left-center', fullWidth: true } })).toThrow(RangeError)
+    expect(() => createTable(createDocument(), [['셀']], { caption: { text: '캡션', position: 'left-center', fullWidth: true } })).toThrow(RangeError)
   })
 })
 

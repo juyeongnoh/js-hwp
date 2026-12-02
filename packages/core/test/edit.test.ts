@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   parseColor,
   Align,
-  DocumentBuilder,
   History,
   charShapeAt,
   clampPosition,
   comparePositions,
+  createParagraph,
+  createPicture,
   deleteRange,
   documentText,
   formatParagraphs,
@@ -22,14 +23,13 @@ import {
   splitParagraph,
   textInRange,
 } from '../src/index.js'
+import { docWith } from './helpers.js'
 
-const doc1 = (text = '안녕하세요') => new DocumentBuilder().paragraph(text).build()
+const doc1 = (text = '안녕하세요') => docWith(text)
 
 describe('위치', () => {
   it('텍스트가 아닌 항목을 각각 한 글자로 센다', () => {
-    const doc = new DocumentBuilder()
-      .paragraph((p) => p.text('ab').tab().text('cd').lineBreak())
-      .build()
+    const doc = docWith(['ab', { type: 'tab' }, 'cd', { type: 'lineBreak' }])
     // 'ab' + 탭 + 'cd' + 줄바꿈 = 2 + 1 + 2 + 1
     expect(paragraphLength(doc.sections[0]!.paragraphs[0]!)).toBe(6)
   })
@@ -63,9 +63,7 @@ describe('insertText', () => {
   })
 
   it('왼쪽 글자의 서식을 물려받는다', () => {
-    const doc = new DocumentBuilder()
-      .paragraph((p) => p.text('평문').bold('굵게'))
-      .build()
+    const doc = docWith(['평문', { text: '굵게', style: { bold: true } }])
     const boldShape = doc.sections[0]!.paragraphs[0]!.runs[1]!.charShapeId
     // 오프셋 4는 '굵' 바로 뒤로, 진하게 런 안이다.
     insertText(doc, position(0, 0, 4), 'X')
@@ -82,7 +80,7 @@ describe('insertText', () => {
   })
 
   it('빈 문단에 삽입한다', () => {
-    const doc = new DocumentBuilder().paragraph('').build()
+    const doc = docWith('')
     insertText(doc, position(0, 0, 0), '처음')
     expect(documentText(doc)).toBe('처음')
   })
@@ -122,22 +120,20 @@ describe('deleteRange', () => {
   })
 
   it('여러 문단에 걸쳐 삭제하고 남은 부분을 잇는다', () => {
-    const doc = new DocumentBuilder().paragraph('첫째').paragraph('둘째').paragraph('셋째').build()
+    const doc = docWith('첫째', '둘째', '셋째')
     deleteRange(doc, { start: position(0, 0, 1), end: position(0, 2, 1) })
     expect(doc.sections[0]!.paragraphs).toHaveLength(1)
     expect(documentText(doc)).toBe('첫째')
   })
 
   it('중간의 문단 전체를 삭제한다', () => {
-    const doc = new DocumentBuilder().paragraph('a').paragraph('gone').paragraph('b').build()
+    const doc = docWith('a', 'gone', 'b')
     deleteRange(doc, { start: position(0, 0, 1), end: position(0, 2, 0) })
     expect(documentText(doc)).toBe('ab')
   })
 
   it('남은 부분의 서식을 보존한다', () => {
-    const doc = new DocumentBuilder()
-      .paragraph((p) => p.text('평문').bold('굵게'))
-      .build()
+    const doc = docWith(['평문', { text: '굵게', style: { bold: true } }])
     deleteRange(doc, { start: position(0, 0, 0), end: position(0, 0, 2) })
     const runs = doc.sections[0]!.paragraphs[0]!.runs
     expect(runs).toHaveLength(1)
@@ -162,7 +158,7 @@ describe('splitParagraph', () => {
   })
 
   it('스타일의 다음 스타일 연결을 따른다', () => {
-    const doc = new DocumentBuilder().heading(1, '제목').build()
+    const doc = docWith((doc) => createParagraph(doc, '제목', { styleName: '개요 1' }))
     // '개요 1'의 nextStyleId는 0('바탕글')이라 Enter를 누르면 본문으로 돌아간다.
     splitParagraph(doc, position(0, 0, 2))
     expect(doc.styles[doc.sections[0]!.paragraphs[1]!.styleId]!.name).toBe('바탕글')
@@ -171,7 +167,7 @@ describe('splitParagraph', () => {
 
 describe('mergeWithPrevious', () => {
   it('문단을 위 문단에 합친다', () => {
-    const doc = new DocumentBuilder().paragraph('안녕').paragraph('하세요').build()
+    const doc = docWith('안녕', '하세요')
     expect(mergeWithPrevious(doc, position(0, 1, 0))).toEqual(position(0, 0, 2))
     expect(doc.sections[0]!.paragraphs).toHaveLength(1)
     expect(documentText(doc)).toBe('안녕하세요')
@@ -191,7 +187,7 @@ describe('textInRange', () => {
   })
 
   it('문단을 줄바꿈으로 잇는다', () => {
-    const doc = new DocumentBuilder().paragraph('첫째').paragraph('둘째').build()
+    const doc = docWith('첫째', '둘째')
     expect(textInRange(doc, { start: position(0, 0, 1), end: position(0, 1, 1) })).toBe('째\n둘')
   })
 })
@@ -218,13 +214,13 @@ describe('formatText', () => {
   })
 
   it('여러 문단에 걸쳐 서식을 적용한다', () => {
-    const doc = new DocumentBuilder().paragraph('첫째').paragraph('둘째').build()
+    const doc = docWith('첫째', '둘째')
     formatText(doc, { start: position(0, 0, 1), end: position(0, 1, 1) }, { italic: true })
     expect(doc.charShapes[doc.sections[0]!.paragraphs[1]!.runs[0]!.charShapeId]!.italic).toBe(true)
   })
 
   it('같은 서식에는 인터닝된 모양 하나를 재사용한다', () => {
-    const doc = new DocumentBuilder().paragraph('ab').paragraph('cd').build()
+    const doc = docWith('ab', 'cd')
     const before = doc.charShapes.length
     formatText(doc, { start: position(0, 0, 0), end: position(0, 0, 2) }, { bold: true })
     formatText(doc, { start: position(0, 1, 0), end: position(0, 1, 2) }, { bold: true })
@@ -255,7 +251,7 @@ describe('rangeHasFormat', () => {
 
 describe('formatParagraphs', () => {
   it('범위에 걸친 모든 문단에 정렬을 적용한다', () => {
-    const doc = new DocumentBuilder().paragraph('a').paragraph('b').paragraph('c').build()
+    const doc = docWith('a', 'b', 'c')
     formatParagraphs(doc, { start: position(0, 0, 0), end: position(0, 1, 1) }, { align: 'center' })
     const shapes = doc.sections[0]!.paragraphs.map((p) => doc.paraShapes[p.paraShapeId]!.align)
     expect(shapes[0]).toBe(Align.Center)
@@ -266,9 +262,7 @@ describe('formatParagraphs', () => {
 
 describe('charShapeAt', () => {
   it('캐럿 왼쪽의 서식을 알려 준다', () => {
-    const doc = new DocumentBuilder()
-      .paragraph((p) => p.text('평문').bold('굵게'))
-      .build()
+    const doc = docWith(['평문', { text: '굵게', style: { bold: true } }])
     expect(charShapeAt(doc, position(0, 0, 2))?.bold).toBeFalsy()
     expect(charShapeAt(doc, position(0, 0, 4))?.bold).toBe(true)
   })
@@ -336,7 +330,7 @@ describe('snapshot', () => {
 
   it('이미지 데이터를 복제하지 않고 공유한다', () => {
     const data = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-    const doc = new DocumentBuilder().image(data).build()
+    const doc = docWith((doc) => [createPicture(doc, data)])
     const copy = snapshot(doc)
     expect(copy.binData[0]!.data).toBe(doc.binData[0]!.data)
   })

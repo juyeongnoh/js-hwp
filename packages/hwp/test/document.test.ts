@@ -2,8 +2,13 @@ import {
   parseColor,
   Align,
   BinDataType,
-  DocumentBuilder,
+  type HwpDocument,
   PAPER,
+  createHeaderFooter,
+  createParagraph,
+  createPicture,
+  createTable,
+  defaultSection,
   documentText,
   mm,
   paragraphText,
@@ -26,13 +31,13 @@ import {
   serializeHwp,
   writeCtrlId,
 } from "../src/index.js";
-import { writeFileSync } from "node:fs";
+import { docWith } from "./helpers.js";
 
-const roundTrip = (doc: ReturnType<DocumentBuilder["build"]>) =>
+const roundTrip = (doc: HwpDocument) =>
   parseHwp(serializeHwp(doc));
 
 describe("컨테이너 구조", () => {
-  const doc = new DocumentBuilder().paragraph("안녕하세요").build();
+  const doc = docWith("안녕하세요");
   const container = readCfb(serializeHwp(doc), { type: "array" });
 
   it("한글에서 요구하는 스트림을 기록한다", () => {
@@ -48,11 +53,10 @@ describe("컨테이너 구조", () => {
   });
 
   it("구역마다 BodyText 스트림을 하나씩 기록한다", () => {
-    const multi = new DocumentBuilder()
-      .paragraph("a")
-      .section()
-      .paragraph("b")
-      .build();
+    const multi = docWith("a");
+    multi.sections.push(
+      defaultSection({ paragraphs: [createParagraph(multi, "b")] }),
+    );
     const files = readCfb(serializeHwp(multi), { type: "array" });
     expect(findCfb(files, "/BodyText/Section0")).not.toBeNull();
     expect(findCfb(files, "/BodyText/Section1")).not.toBeNull();
@@ -107,31 +111,25 @@ describe("직렬화 후 다시 파싱", () => {
   it("일반 텍스트를 보존한다", () => {
     expect(
       documentText(
-        roundTrip(new DocumentBuilder().paragraph("안녕하세요").build()),
+        roundTrip(docWith("안녕하세요")),
       ),
     ).toBe("안녕하세요");
   });
 
   it("여러 문단을 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .paragraph("첫째")
-      .paragraph("둘째")
-      .paragraph("셋째")
-      .build();
+    const doc = docWith("첫째", "둘째", "셋째");
     expect(documentText(roundTrip(doc))).toBe("첫째\n둘째\n셋째");
   });
 
   it("레코드 크기 확장 기준을 넘는 긴 문단을 보존한다", () => {
     const long = "가".repeat(5000);
     expect(
-      documentText(roundTrip(new DocumentBuilder().paragraph(long).build())),
+      documentText(roundTrip(docWith(long))),
     ).toBe(long);
   });
 
   it("글자 서식과 텍스트 런 경계를 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .paragraph((p) => p.text("평문").bold("굵게").text("평문2"))
-      .build();
+    const doc = docWith(["평문", { text: "굵게", style: { bold: true } }, "평문2"]);
     const back = roundTrip(doc);
     const runs = back.sections[0]!.paragraphs[0]!.runs;
 
@@ -143,9 +141,7 @@ describe("직렬화 후 다시 파싱", () => {
   });
 
   it("글자 색상과 크기를 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .paragraph((p) => p.text("빨강", { color: "#ff0000", size: 14 }))
-      .build();
+    const doc = docWith([{ text: "빨강", style: { color: "#ff0000", size: 14 } }]);
     const back = roundTrip(doc);
     const shape =
       back.charShapes[back.sections[0]!.paragraphs[0]!.runs[0]!.charShapeId]!;
@@ -154,7 +150,7 @@ describe("직렬화 후 다시 파싱", () => {
   });
 
   it("취소선이 없는 곳에 취소선을 추가하지 않는다", () => {
-    const doc = new DocumentBuilder().paragraph("평범한 글").build();
+    const doc = docWith("평범한 글");
     const back = roundTrip(doc);
     expect(
       back.charShapes[back.sections[0]!.paragraphs[0]!.runs[0]!.charShapeId]!
@@ -163,9 +159,7 @@ describe("직렬화 후 다시 파싱", () => {
   });
 
   it("설정된 취소선을 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .paragraph((p) => p.strike("지움"))
-      .build();
+    const doc = docWith([{ text: "지움", style: { strikeout: true } }]);
     const back = roundTrip(doc);
     expect(
       back.charShapes[back.sections[0]!.paragraphs[0]!.runs[0]!.charShapeId]!
@@ -174,9 +168,7 @@ describe("직렬화 후 다시 파싱", () => {
   });
 
   it("밑줄을 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .paragraph((p) => p.underline("밑줄"))
-      .build();
+    const doc = docWith([{ text: "밑줄", style: { underline: true } }]);
     const back = roundTrip(doc);
     expect(
       back.charShapes[back.sections[0]!.paragraphs[0]!.runs[0]!.charShapeId]!
@@ -185,14 +177,16 @@ describe("직렬화 후 다시 파싱", () => {
   });
 
   it("문단 서식을 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .paragraph("가운데", {
+    const doc = docWith((doc) =>
+      createParagraph(doc, "가운데", {
+        paragraphStyle: {
         align: "center",
         lineHeight: 200,
         marginLeft: 20,
         indent: -10,
-      })
-      .build();
+      },
+      }),
+    );
     const back = roundTrip(doc);
     const shape =
       back.paraShapes[back.sections[0]!.paragraphs[0]!.paraShapeId]!;
@@ -203,9 +197,7 @@ describe("직렬화 후 다시 파싱", () => {
   });
 
   it("글꼴을 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .paragraph((p) => p.text("가", { font: "나눔고딕" }))
-      .build();
+    const doc = docWith([{ text: "가", style: { font: "나눔고딕" } }]);
     const back = roundTrip(doc);
     const shape =
       back.charShapes[back.sections[0]!.paragraphs[0]!.runs[0]!.charShapeId]!;
@@ -215,20 +207,20 @@ describe("직렬화 후 다시 파싱", () => {
   });
 
   it("스타일을 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .heading(1, "제목")
-      .paragraph("본문")
-      .build();
+    const doc = docWith(
+      (doc) => createParagraph(doc, "제목", { styleName: "개요 1" }),
+      "본문",
+    );
     const back = roundTrip(doc);
     expect(back.styles[0]!.name).toBe("바탕글");
     expect(back.styles.map((s) => s.name)).toContain("개요 1");
   });
 
   it("쪽 설정을 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .page({ paper: "A4", landscape: true, margins: { left: mm(25) } })
-      .paragraph("x")
-      .build();
+    const doc = docWith("x");
+    const { pageDef } = doc.sections[0]!;
+    pageDef.landscape = true;
+    pageDef.margins.left = mm(25);
     const back = roundTrip(doc).sections[0]!.pageDef;
     expect(back.width).toBe(PAPER.A4.width);
     expect(back.landscape).toBe(true);
@@ -236,11 +228,15 @@ describe("직렬화 후 다시 파싱", () => {
   });
 
   it("탭과 줄바꿈 및 특수 문자를 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .paragraph((p) =>
-        p.text("a").tab().text("b").lineBreak().text("c").nbsp().text("d"),
-      )
-      .build();
+    const doc = docWith([
+      "a",
+      { type: "tab" },
+      "b",
+      { type: "lineBreak" },
+      "c",
+      { type: "specialChar", char: "nbsp" },
+      "d",
+    ]);
     const items = roundTrip(doc).sections[0]!.paragraphs[0]!.runs.flatMap(
       (r) => r.items,
     );
@@ -256,12 +252,10 @@ describe("직렬화 후 다시 파싱", () => {
   });
 
   it("표와 셀 텍스트를 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .table([
+    const doc = docWith((doc) => [createTable(doc, [
         ["이름", "부서"],
         ["홍길동", "개발"],
-      ])
-      .build();
+      ])]);
     const back = roundTrip(doc);
     const table = tables(back)[0];
     expect(table).toBeDefined();
@@ -272,9 +266,10 @@ describe("직렬화 후 다시 파싱", () => {
   });
 
   it("각주를 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .paragraph((p) => p.text("본문").footnote("각주"))
-      .build();
+    const doc = docWith((doc) => [
+      "본문",
+      { type: "footnote", paragraphs: [createParagraph(doc, "각주")] },
+    ]);
     const items = roundTrip(doc).sections[0]!.paragraphs[0]!.runs.flatMap(
       (r) => r.items,
     );
@@ -285,10 +280,10 @@ describe("직렬화 후 다시 파싱", () => {
   });
 
   it("머리말을 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .header("머리말")
-      .paragraph("본문")
-      .build();
+    const doc = docWith((doc) => [
+      createHeaderFooter(doc, "header", "머리말"),
+      "본문",
+    ]);
     const items = roundTrip(doc).sections[0]!.paragraphs[0]!.runs.flatMap(
       (r) => r.items,
     );
@@ -299,9 +294,7 @@ describe("직렬화 후 다시 파싱", () => {
   });
 
   it("책갈피를 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .paragraph((p) => p.bookmark("여기").text("x"))
-      .build();
+    const doc = docWith([{ type: "bookmark", name: "여기" }, "x"]);
     const items = roundTrip(doc).sections[0]!.paragraphs[0]!.runs.flatMap(
       (r) => r.items,
     );
@@ -311,25 +304,26 @@ describe("직렬화 후 다시 파싱", () => {
 
   it("삽입된 이미지를 보존한다", () => {
     const png = makePng(100, 50);
-    const doc = new DocumentBuilder().image(png, { width: mm(40) }).build();
+    const doc = docWith((doc) => [
+      createPicture(doc, png, { width: mm(40) }),
+    ]);
     const back = roundTrip(doc);
     expect(back.binData.length).toBeGreaterThan(0);
     expect([...back.binData[0]!.data!]).toEqual([...png]);
   });
 
   it("여러 구역을 보존한다", () => {
-    const doc = new DocumentBuilder()
-      .paragraph("첫 구역")
-      .section()
-      .paragraph("둘째 구역")
-      .build();
+    const doc = docWith("첫 구역");
+    doc.sections.push(
+      defaultSection({ paragraphs: [createParagraph(doc, "둘째 구역")] }),
+    );
     const back = roundTrip(doc);
     expect(back.sections).toHaveLength(2);
     expect(documentText(back)).toBe("첫 구역\n둘째 구역");
   });
 
   it("지정된 문서 버전을 보존한다", () => {
-    const doc = new DocumentBuilder().paragraph("x").build();
+    const doc = docWith("x");
     doc.version = { major: 5, minor: 0, build: 3, revision: 0 };
     expect(roundTrip(doc).version).toEqual({
       major: 5,
@@ -340,11 +334,11 @@ describe("직렬화 후 다시 파싱", () => {
   });
 
   it("두 번째 직렬화 후 다시 파싱해도 변경되지 않는다", () => {
-    const doc = new DocumentBuilder()
-      .heading(1, "제목")
-      .paragraph((p) => p.text("평문").bold("굵게"))
-      .table([["a", "b"]])
-      .build();
+    const doc = docWith(
+      (doc) => createParagraph(doc, "제목", { styleName: "개요 1" }),
+      ["평문", { text: "굵게", style: { bold: true } }],
+      (doc) => [createTable(doc, [["a", "b"]])],
+    );
     const once = parseHwp(serializeHwp(doc));
     const twice = parseHwp(serializeHwp(once));
     expect(documentText(twice)).toBe(documentText(once));
@@ -354,7 +348,7 @@ describe("직렬화 후 다시 파싱", () => {
 
 describe("보호된 문서", () => {
   it("암호로 보호된 파일을 지원하지 않는다고 안내한다", () => {
-    const doc = new DocumentBuilder().paragraph("x").build();
+    const doc = docWith("x");
     const bytes = serializeHwp(doc);
     // FileHeader 스트림 안의 암호 비트를 뒤집는다.
     const patched = patchFileHeaderFlag(bytes, 1);
@@ -362,13 +356,13 @@ describe("보호된 문서", () => {
   });
 
   it("배포용 문서를 지원하지 않는다고 안내한다", () => {
-    const doc = new DocumentBuilder().paragraph("x").build();
+    const doc = docWith("x");
     const patched = patchFileHeaderFlag(serializeHwp(doc), 2);
     expect(() => parseHwp(patched)).toThrow(/배포용 문서/);
   });
 
   it("엄격한 검사를 끄면 파싱을 시도할 수 있다", () => {
-    const doc = new DocumentBuilder().paragraph("x").build();
+    const doc = docWith("x");
     const patched = patchFileHeaderFlag(serializeHwp(doc), 2);
     expect(() => parseHwp(patched, { strict: false })).not.toThrow();
   });
@@ -391,10 +385,9 @@ describe("스트림 이름의 대소문자가 다른 경우", () => {
     return new Uint8Array(writeCfb(target));
   };
 
-  const original = new DocumentBuilder()
-    .paragraph("구역 본문")
-    .image(makePng(10, 10), { width: mm(20) })
-    .build();
+  const original = docWith("구역 본문", (doc) => [
+    createPicture(doc, makePng(10, 10), { width: mm(20) }),
+  ]);
 
   it("저장소 이름이 bindata와 bodytext인 문서를 읽는다", () => {
     const file = downcase(serializeHwp(original));
@@ -461,7 +454,7 @@ function makePng(width: number, height: number): Uint8Array {
 
 describe("BinData 확장자", () => {
   it.each(["", undefined, "png"])("확장자 %s를 스트림 이름과 DocInfo에 일관되게 기록한다", (extension) => {
-    const doc = new DocumentBuilder().paragraph("이미지").build();
+    const doc = docWith("이미지");
     const data = new Uint8Array([1, 2, 3]);
     doc.binData.push({ type: BinDataType.Embedding, extension, data });
     const bytes = serializeHwp(doc, { compress: false });
@@ -476,9 +469,7 @@ describe("BinData 확장자", () => {
 
 describe("표·셀 테두리 참조", () => {
   it("저장하고 다시 읽어도 표와 셀의 테두리 인덱스가 그대로다", () => {
-    const doc = new DocumentBuilder()
-      .table([["가", "나"]], { borderFillId: 0 })
-      .build();
+    const doc = docWith((doc) => [createTable(doc, [["가", "나"]], { borderFillId: 0 })]);
     const table = tables(doc)[0]!;
     delete table.rows[0]!.cells[1]!.borderFillId;
     const reread = tables(parseHwp(serializeHwp(doc)))[0]!;

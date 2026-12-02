@@ -7,7 +7,7 @@
  * ```text
  *   .hwp  (CFB + records)  ─┐                     ┌─ .hwp
  *   .hwpx (ZIP + OWPML XML) ─┼─▶  HwpDocument  ─┼─ .hwpx
- *   builder API             ─┘                     ├─ HTML
+ *   create API              ─┘                     ├─ HTML
  *                                                  └─ PDF
  * ```
  *

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Control, DocumentBuilder, type HwpDocument, walkControls } from '@js-hwp/core'
+import { type Control, type HwpDocument, walkControls } from '@js-hwp/core'
+import { docWith } from './helpers.js'
 import CFB from 'cfb'
 import { describe, expect, it } from 'vitest'
 import { maybeInflate } from '../src/compress.js'
@@ -156,8 +157,8 @@ describe('책갈피(bokm)', () => {
     expect(hex(ofType(read('bokm-header-extra'), 'bookmark')[0]!.trailing)).toBe('abcd1234')
   })
 
-  it('빌더의 책갈피를 한글과 같은 CTRL_DATA로 쓴다', () => {
-    const doc = new DocumentBuilder().paragraph((p) => p.bookmark('책갈피').text('x')).build()
+  it('새 책갈피를 한글과 같은 CTRL_DATA로 쓴다', () => {
+    const doc = docWith([{ type: 'bookmark', name: '책갈피' }, 'x'])
     expect(ctrlHeaders(serializeHwp(doc), 'bokm')).toEqual(ctrlHeaders(bytesOf('base'), 'bokm'))
   })
 
@@ -232,7 +233,7 @@ describe('해석할 수 없는 레코드', () => {
     ['tcps', '01006024'],
     ['tdut', '0200f8bcd0b9'],
   ])('짧은 %s는 원본 그대로 보존한다', (id, rest) => {
-    const doc = new DocumentBuilder().paragraph((p) => p.text('x')).build()
+    const doc = docWith('x')
     const payload = Uint8Array.from([...[3, 2, 1, 0].map((i) => id.charCodeAt(i)), ...Buffer.from(rest, 'hex')])
     doc.sections[0]!.paragraphs[0]!.runs[0]!.items.unshift({ type: 'unknown', ctrlId: id, raw: payload, charCode: 0x15 })
     const again = parseHwp(serializeHwp(doc))
@@ -244,7 +245,7 @@ describe('해석할 수 없는 레코드', () => {
 describe('모델에서 쓰기', () => {
   it('한글이 만든 레코드와 같은 바이트로 쓴다', () => {
     const doc = read('base')
-    const fresh = new DocumentBuilder().paragraph((p) => p.text('x')).build()
+    const fresh = docWith('x')
     const items = fresh.sections[0]!.paragraphs[0]!.runs[0]!.items
     for (const type of ['autoNumber', 'newNumber', 'pageHiding', 'pageNumberPosition', 'indexMark', 'compose', 'dutmal'] as const)
       items.push(...ofType(doc, type).map((c) => structuredClone(c)))
@@ -255,7 +256,7 @@ describe('모델에서 쓰기', () => {
 
   it('필드에 담기지 않는 값을 거부한다', () => {
     const write = (control: Control) => {
-      const doc = new DocumentBuilder().paragraph((p) => p.text('x')).build()
+      const doc = docWith('x')
       doc.sections[0]!.paragraphs[0]!.runs[0]!.items.push(control)
       return () => serializeHwp(doc)
     }

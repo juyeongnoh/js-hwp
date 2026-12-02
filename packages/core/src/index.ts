@@ -1,6 +1,6 @@
 /**
- * `@js-hwp/core` — 이 프로젝트의 모든 코덱이 공유하는 문서 모델, 그리고 빌더
- * API와 포맷 중립 편집 연산.
+ * `@js-hwp/core` — 이 프로젝트의 모든 코덱이 공유하는 문서 모델, 그리고 생성·편집
+ * 연산.
  *
  * 이 패키지는 파일에 대해 아무것도 모른다. `@js-hwp/hwp`가 모델을 HWP 5.x
  * 바이너리로 바꾼다.
@@ -14,6 +14,7 @@ export * from './model/index.js'
 export * from './defaults.js'
 export * from './resources.js'
 export * from './style.js'
-export * from './builder.js'
+export * from './image.js'
+export * from './create.js'
 export * from './ops.js'
 export * from './edit.js'

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DocumentBuilder, HeaderFooterApplyTo, walkControls, type HeaderFooterControl, type HwpDocument } from '@js-hwp/core'
+import { createHeaderFooter, HeaderFooterApplyTo, walkControls, type HeaderFooterControl, type HwpDocument } from '@js-hwp/core'
+import { docWith } from './helpers.js'
 import CFB from 'cfb'
 import { describe, expect, it } from 'vitest'
 import { maybeInflate } from '../src/compress.js'
@@ -54,11 +55,16 @@ describe('머리말/꼬리말 필드 (정오표 E61)', () => {
   })
 })
 
-describe('빌더의 머리말/꼬리말', () => {
+describe('새 머리말/꼬리말', () => {
   it('한글처럼 1부터 id를 매기고 이미 있는 id 뒤로 잇는다', () => {
-    const builder = new DocumentBuilder().header('머리').footer('꼬리')
-    expect(headerFooters(builder.build()).map((c) => c.id).sort()).toEqual([1, 2])
-    const doc = parseHwp(serializeHwp(new DocumentBuilder(read('two-sections')).footer('더').build()))
-    expect(Math.max(...headerFooters(doc).map((c) => c.id ?? 0))).toBe(6)
+    const add = (doc: HwpDocument, type: 'header' | 'footer') =>
+      doc.sections[0]!.paragraphs[0]!.runs[0]!.items.unshift(createHeaderFooter(doc, type, '글'))
+    const doc = docWith('본문')
+    add(doc, 'header')
+    add(doc, 'footer')
+    expect(headerFooters(doc).map((c) => c.id).sort()).toEqual([1, 2])
+    const existing = read('two-sections')
+    add(existing, 'footer')
+    expect(Math.max(...headerFooters(parseHwp(serializeHwp(existing))).map((c) => c.id ?? 0))).toBe(6)
   })
 })

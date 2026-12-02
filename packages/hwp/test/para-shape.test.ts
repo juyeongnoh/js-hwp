@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createDocument, DocumentBuilder, type ParaShape } from '@js-hwp/core'
+import { createDocument, defaultParaShape, HeadingKind, type ParaShape } from '@js-hwp/core'
 import CFB from 'cfb'
 import { describe, expect, it } from 'vitest'
 import { maybeInflate } from '../src/compress.js'
@@ -196,9 +196,9 @@ describe('문단 모양 레코드', () => {
     expect(() => write({ ...shape, headingId: -1 })).toThrow(RangeError)
   })
 
-  it('빌더의 첫 글머리표·번호 목록은 파일에 참조 1로 저장된다', () => {
-    for (const kind of ['bullet', 'number'] as const) {
-      const doc = new DocumentBuilder().list(['가'], { kind }).build()
+  it('첫 글머리표·번호(모델 인덱스 0)를 쓰는 문단 모양은 파일에 참조 1로 저장된다', () => {
+    for (const headingKind of [HeadingKind.Bullet, HeadingKind.Number]) {
+      const doc = createDocument({ paraShapes: [defaultParaShape(), { ...defaultParaShape(), headingKind, headingId: 0 }] })
       const shapes = parseRecords(serializeDocInfo(doc)).filter((r) => r.tagId === DocInfoTag.ParaShape)
       const ids = shapes.map((r) => new DataView(r.payload.buffer, r.payload.byteOffset).getUint16(30, true))
       expect(ids.filter((id) => id !== 0)).toEqual([1])

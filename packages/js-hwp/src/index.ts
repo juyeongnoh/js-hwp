@@ -1,20 +1,19 @@
 /**
  * `js-hwp` — 한글 워드프로세서 문서를 읽고, 쓰고, 편집한다.
  *
- * 우산 패키지다. 문서 모델, 빌더, 편집 연산, HWP 코덱을 다시 내보내고, 내용으로
+ * 우산 패키지다. 문서 모델, 생성·편집 연산, HWP 코덱을 다시 내보내고, 내용으로
  * 포맷을 판별해서 알아볼 수 없는 파일에 구체적인 오류를 낸다.
  *
  *
  * ```ts
- * import { open, save, DocumentBuilder, replaceText } from 'js-hwp'
+ * import { open, save, createDocument, createParagraph, createTable, replaceText } from 'js-hwp'
  *
  * // 생성
- * const doc = new DocumentBuilder()
- *   .meta({ title: '분기 보고서' })
- *   .heading(1, '1. 개요')
- *   .paragraph('올해 3분기 실적입니다.')
- *   .table([['항목', '금액'], ['매출', '1,200']], { header: true })
- *   .build()
+ * const doc = createDocument()
+ * doc.sections[0].paragraphs.push(
+ *   createParagraph(doc, '올해 3분기 실적입니다.'),
+ *   createParagraph(doc, [createTable(doc, [['항목', '금액'], ['매출', '1,200']], { header: true })]),
+ * )
  * await writeFile('report.hwp', save(doc))
  *
  * // 읽고 수정

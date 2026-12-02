@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DocumentBuilder, type Control } from '@js-hwp/core'
+import { type Control } from '@js-hwp/core'
+import { docWith } from './helpers.js'
 import CFB from 'cfb'
 import { describe, expect, it } from 'vitest'
 import { maybeInflate } from '../src/compress.js'
@@ -113,7 +114,7 @@ describe('읽은 그리기 개체의 캡션을 고치면', () => {
 
 describe('새로 만든 문서', () => {
   it('unknown 컨트롤이 없으면 영향이 없다', () => {
-    const doc = new DocumentBuilder().paragraph('가').build()
+    const doc = docWith('가')
     expect(preservedSubtrees(serializeHwp(doc))).toEqual([])
   })
 })

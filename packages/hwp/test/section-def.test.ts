@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DocumentBuilder, TextDirection } from '@js-hwp/core'
+import { TextDirection } from '@js-hwp/core'
+import { docWith } from './helpers.js'
 import CFB from 'cfb'
 import { describe, expect, it } from 'vitest'
 import { maybeInflate } from '../src/compress.js'
@@ -44,7 +45,7 @@ describe('저장소 HWP 파일의 구역 정의 왕복', () => {
 })
 
 describe('새 문서의 구역 정의', () => {
-  const [secd] = sectionDefs(serializeHwp(new DocumentBuilder().paragraph('가').build()))
+  const [secd] = sectionDefs(serializeHwp(docWith('가')))
   const view = new DataView(new Uint8Array(Buffer.from(secd![0]!, 'hex')).buffer)
 
   it('한글 새 문서처럼 단 사이 간격 1134, 기본 탭 간격 8000(40pt), 끝 17바이트로 쓴다', () => {
@@ -119,7 +120,7 @@ describe('구역 정의 26B 뒤 영역의 필드 (정오표 64, 70)', () => {
   })
 
   it('새 문서는 필드가 없으면 0으로 쓰고, 지정하면 그 값을 쓴다', () => {
-    const doc = new DocumentBuilder().paragraph('가').build()
+    const doc = docWith('가')
     expect(parseHwp(serializeHwp(doc)).sections[0]!.properties).not.toHaveProperty('textDirection')
     doc.sections[0]!.properties = { textDirection: TextDirection.Vertical, verticalHeaderFooter: true }
     const [secd] = sectionDefs(serializeHwp(doc))

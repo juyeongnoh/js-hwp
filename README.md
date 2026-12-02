@@ -11,26 +11,27 @@ npm install js-hwp
 
 ```ts
 import { writeFile } from "node:fs/promises";
-import { DocumentBuilder, save } from "js-hwp";
+import { createDocument, createParagraph, createTable, save } from "js-hwp";
 
-const doc = new DocumentBuilder()
-  .meta({ title: "분기 보고서", author: "홍길동" })
-  .page({ paper: "A4", margins: { left: "30mm", right: "30mm" } })
-  .heading(1, "개요")
-  .paragraph("올해 3분기 실적을 정리한 문서입니다.")
-  .paragraph((p) =>
-    p.text("매출은 ").bold("전년 대비 12% 증가").text("했습니다."),
-  )
-  .heading(2, "항목별 실적")
-  .table(
-    [
-      ["항목", "금액"],
-      ["매출", "1,200"],
-      ["영업이익", "180"],
-    ],
-    { header: true },
-  )
-  .build();
+const doc = createDocument();
+const table = createTable(
+  doc,
+  [
+    ["항목", "금액"],
+    ["매출", "1,200"],
+    ["영업이익", "180"],
+  ],
+  { header: true },
+);
+doc.sections[0].paragraphs.push(
+  createParagraph(doc, "개요", { textStyle: { bold: true, size: 16 } }),
+  createParagraph(doc, [
+    "매출은 ",
+    { text: "전년 대비 12% 증가", style: { bold: true } },
+    "했습니다.",
+  ]),
+  createParagraph(doc, [table]),
+);
 
 await writeFile("report.hwp", save(doc, "hwp"));
 ```

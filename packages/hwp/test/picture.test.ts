@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BinDataType, DocumentBuilder, ImageEffect, walkControls, type Control, type GroupChild, type PictureControl } from '@js-hwp/core'
+import { BinDataType, createPicture, ImageEffect, walkControls, type Control, type GroupChild, type PictureControl } from '@js-hwp/core'
+import { docWith } from './helpers.js'
 import CFB from 'cfb'
 import { describe, expect, it } from 'vitest'
 import { readPictureShape, writePictureShape } from '../src/bodytext.js'
@@ -278,9 +279,9 @@ describe('그림의 BinData (표 17)', () => {
     expect(stream(out)).toBe(stream(bytes))
   })
 
-  it('빌더 그림은 EMBEDDING으로 쓴다', () => {
+  it('새 그림은 EMBEDDING으로 쓴다', () => {
     const png = new Uint8Array(readFileSync(join(root, 'docs/experiments/shape-picture/quadrants.png')))
-    const out = serializeHwp(new DocumentBuilder().image(png).build())
+    const out = serializeHwp(docWith((doc) => [createPicture(doc, png)]))
     // 속성 0x0001: EMBEDDING, 압축은 저장소 기본값. BinItem ID 1, 확장자 png.
     expect(binDataRecords(out)).toEqual(['01000100030070006e006700'])
     const doc = parseHwp(out)

@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DocumentBuilder,
   UnsupportedFormatError,
+  createDocument,
+  createParagraph,
   detectFormat,
   documentText,
   open,
   save,
 } from '../src/index.js'
 
-const doc = () => new DocumentBuilder().meta({ title: '문서' }).paragraph('안녕하세요').build()
+const doc = () => {
+  const doc = createDocument({ meta: { title: '문서' } })
+  doc.sections[0]!.paragraphs.push(createParagraph(doc, '안녕하세요'))
+  return doc
+}
 
 describe('detectFormat', () => {
   it('identifies hwp from its bytes', () => {

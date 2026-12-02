@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DocumentBuilder, type Control, type HwpDocument } from '@js-hwp/core'
+import { createTable, type Control, type HwpDocument } from '@js-hwp/core'
+import { docWith } from './helpers.js'
 import CFB from 'cfb'
 import { describe, expect, it } from 'vitest'
 import { maybeInflate } from '../src/compress.js'
@@ -57,7 +58,7 @@ describe('표 속성(표 76)', () => {
   })
 
   it('필드와 모르는 비트를 합쳐 쓴다', () => {
-    const doc = new DocumentBuilder().table([['a']]).build()
+    const doc = docWith((doc) => [createTable(doc, [['a']])])
     Object.assign(tables(doc)[0]!, { noAdjust: true, unknownBits: (1 << 24) | (1 << 26) | 0b1111 })
     // 모르는 비트에 섞인 bit 0~3은 필드 값이 이긴다(쪽 경계 기본: 나눔 2, 제목 줄 반복 없음).
     expect(tableRecords(serializeHwp(doc))[0]!.slice(0, 8)).toBe('0a000005')
@@ -74,7 +75,7 @@ describe('셀 영역(Valid Zone Info, 표 78)', () => {
   })
 
   it('모델의 셀 영역을 써서 다시 읽는다', () => {
-    const doc = new DocumentBuilder().table([['a', 'b'], ['c', 'd']]).build()
+    const doc = docWith((doc) => [createTable(doc, [['a', 'b'], ['c', 'd']])])
     tables(doc)[0]!.cellZones = [
       { startRow: 0, startCol: 1, endRow: 1, endCol: 1, borderFillId: 0 },
       { startRow: 1, startCol: 0, endRow: 1, endCol: 0 },
@@ -86,7 +87,7 @@ describe('셀 영역(Valid Zone Info, 표 78)', () => {
   })
 
   it('범위를 벗어난 주소는 쓰지 않는다', () => {
-    const doc = new DocumentBuilder().table([['a']]).build()
+    const doc = docWith((doc) => [createTable(doc, [['a']])])
     tables(doc)[0]!.cellZones = [{ startRow: -1, startCol: 0, endRow: 0, endCol: 0 }]
     expect(() => serializeHwp(doc)).toThrow(RangeError)
   })

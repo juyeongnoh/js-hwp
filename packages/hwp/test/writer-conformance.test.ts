@@ -1,4 +1,5 @@
-import { DocumentBuilder } from '@js-hwp/core'
+import { createTable } from '@js-hwp/core'
+import { docWith } from './helpers.js'
 import { find, read } from 'cfb'
 import { describe, expect, it } from 'vitest'
 import { parseHwp, serializeHwp } from '../src/document.js'
@@ -12,7 +13,7 @@ function uncompressedStream(file: Uint8Array, path: string): Uint8Array {
 }
 
 describe('HWP 5 기록 구조', () => {
-  const file = serializeHwp(new DocumentBuilder().paragraph('안녕하세요').build(), {
+  const file = serializeHwp(docWith('안녕하세요'), {
     compress: false,
   })
 
@@ -35,7 +36,7 @@ describe('HWP 5 기록 구조', () => {
   })
 
   it('빈 문단에는 PARA_TEXT를 쓰지 않는다 — 한글이 손상된 파일로 거부한다', () => {
-    const empty = serializeHwp(new DocumentBuilder().paragraph('x').paragraph('').build(), { compress: false })
+    const empty = serializeHwp(docWith('x', ''), { compress: false })
     const records = parseRecords(uncompressedStream(empty, 'BodyText/Section0'))
     const last = records.findLastIndex((record) => record.tagId === SectionTag.ParaHeader)
     expect(records[last + 1]?.tagId).toBe(SectionTag.ParaCharShape)
@@ -68,7 +69,7 @@ describe('HWP 5 기록 구조', () => {
   })
 
   it('표 개체와 셀 헤더를 명세에 지정된 크기로 기록한다', () => {
-    const tableFile = serializeHwp(new DocumentBuilder().table([['셀']]).build(), {
+    const tableFile = serializeHwp(docWith((doc) => [createTable(doc, [['셀']])]), {
       compress: false,
     })
     const records = parseRecords(uncompressedStream(tableFile, 'BodyText/Section0'))

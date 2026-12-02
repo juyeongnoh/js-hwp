@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DocumentBuilder, type InlineItem } from '@js-hwp/core'
+import { type InlineItem } from '@js-hwp/core'
+import { docWith } from './helpers.js'
 import CFB from 'cfb'
 import { describe, expect, it } from 'vitest'
 import { maybeInflate } from '../src/compress.js'
@@ -119,7 +120,7 @@ describe('문단 끝과 구역 정의 자리의 글자 모양', () => {
   })
 
   it('새 문단에 paraEndCharShapeId를 주면 문단 끝 위치에 글자 모양을 쓴다', () => {
-    const doc = new DocumentBuilder().paragraph('가').build()
+    const doc = docWith('가')
     doc.sections[0]!.paragraphs[0]!.paraEndCharShapeId = 3
     const [entry] = paragraphHeads(serializeHwp(doc))
     // secd·cold 16칸 + 가 = 문단 끝은 위치 17
@@ -130,7 +131,7 @@ describe('문단 끝과 구역 정의 자리의 글자 모양', () => {
 describe('문단 텍스트 쓰기', () => {
   /** 첫 문단의 [PARA_HEADER 앞 8바이트, PARA_TEXT]. 구역 정의·단 정의 컨트롤 32바이트가 앞에 붙는다. */
   const write = (items: InlineItem[]): [Buffer, string] => {
-    const doc = new DocumentBuilder().paragraph('가').build()
+    const doc = docWith('가')
     doc.sections[0]!.paragraphs[0]!.runs[0]!.items.push(...items)
     const [head, text] = paragraphs(serializeHwp(doc))[0]!.split(':')
     return [Buffer.from(head!, 'hex'), text!.slice(32 * 2)]

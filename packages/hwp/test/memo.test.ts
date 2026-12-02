@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DocumentBuilder, FieldKind } from '@js-hwp/core'
+import { createHyperlink, FieldKind } from '@js-hwp/core'
+import { docWith } from './helpers.js'
 import CFB from 'cfb'
 import { describe, expect, it } from 'vitest'
 import { maybeInflate } from '../src/compress.js'
@@ -51,7 +52,7 @@ describe('메모 (정오표 71)', () => {
 
 describe('필드 CTRL_HEADER (표 154)', () => {
   it('새 하이퍼링크의 명령 문자열을 CTRL_HEADER에 쓴다', () => {
-    const bytes = serializeHwp(new DocumentBuilder().paragraph((p) => p.link('한컴', 'https://hancom.com')).build())
+    const bytes = serializeHwp(docWith([createHyperlink('한컴', 'https://hancom.com')]))
     const c = CFB.read(bytes, { type: 'buffer' })
     const compressed = ((CFB.find(c, 'FileHeader')!.content as Uint8Array)[36]! & 1) === 1
     const records = parseRecords(maybeInflate(new Uint8Array(CFB.find(c, '/BodyText/Section0')!.content as Uint8Array), compressed))

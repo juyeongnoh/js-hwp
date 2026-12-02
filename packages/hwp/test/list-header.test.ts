@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ListLineWrap, DocumentBuilder, TextDirection, VerticalAlign, type Control, type TableCell } from '@js-hwp/core'
+import { ListLineWrap, createHeaderFooter, createTable, TextDirection, VerticalAlign, type Control, type TableCell } from '@js-hwp/core'
+import { docWith } from './helpers.js'
 import CFB from 'cfb'
 import { describe, expect, it } from 'vitest'
 import { maybeInflate } from '../src/compress.js'
@@ -83,8 +84,8 @@ describe('셀 세로 정렬 (experiments/cell-vertical-align, 한글 2024)', () 
     ])
   })
 
-  it('빌더 셀의 정렬을 오프셋 4에 쓰고, 정하지 않으면 가운데로 쓴다', () => {
-    const doc = new DocumentBuilder().table([['a', 'b']]).build()
+  it('새 셀의 정렬을 오프셋 4에 쓰고, 정하지 않으면 가운데로 쓴다', () => {
+    const doc = docWith((doc) => [createTable(doc, [['a', 'b']])])
     const table = doc.sections[0]!.paragraphs[0]!.runs[0]!.items[0] as Extract<Control, { type: 'table' }>
     table.rows[0]!.cells[0]!.verticalAlign = VerticalAlign.Bottom
     const heads = listHeads(serializeHwp(doc))
@@ -128,7 +129,7 @@ describe('셀 LIST_HEADER 속성 (experiments/list-header-properties, 한글 202
   })
 
   it('필드를 비트로 쓴다', () => {
-    const doc = new DocumentBuilder().table([['a', 'b']]).build()
+    const doc = docWith((doc) => [createTable(doc, [['a', 'b']])])
     const table = doc.sections[0]!.paragraphs[0]!.runs[0]!.items[0] as Extract<Control, { type: 'table' }>
     Object.assign(table.rows[0]!.cells[0]!, {
       textDirection: TextDirection.VerticalAll,
@@ -147,7 +148,7 @@ describe('셀 LIST_HEADER 속성 (experiments/list-header-properties, 한글 202
 
   it('표 80 뒤 바이트: 읽은 셀은 그대로, 새 셀은 한글처럼 셀 폭과 0 9바이트(47B)로 쓴다', () => {
     const read = firstTable('fixtures/hwp/fill.hwp').rows[0]!.cells[0]!
-    const doc = new DocumentBuilder().table([['a']]).build()
+    const doc = docWith((doc) => [createTable(doc, [['a']])])
     const table = doc.sections[0]!.paragraphs[0]!.runs[0]!.items[0] as Extract<Control, { type: 'table' }>
     const fresh = table.rows[0]!.cells[0]!
     expect(fresh.trailing).toBeUndefined()
@@ -157,8 +158,8 @@ describe('셀 LIST_HEADER 속성 (experiments/list-header-properties, 한글 202
     expect(read.trailing).toBeInstanceOf(Uint8Array)
   })
 
-  it('빌더의 제목 행 셀에 제목 셀 비트(18)를 쓴다', () => {
-    const doc = new DocumentBuilder().table([['h1', 'h2'], ['a', 'b']], { header: true }).build()
+  it('새 표의 제목 행 셀에 제목 셀 비트(18)를 쓴다', () => {
+    const doc = docWith((doc) => [createTable(doc, [['h1', 'h2'], ['a', 'b']], { header: true })])
     expect(listHeads(serializeHwp(doc))).toEqual(['0100000020000400', '0100000020000400', '0100000020000000', '0100000020000000'])
   })
 })
@@ -180,7 +181,7 @@ describe('셀·캡션이 아닌 문단 리스트의 리스트 속성', () => {
   })
 
   it('새 머리말·꼬리말은 헤더 8바이트만 쓰고, 필드를 속성 비트로 쓴다', () => {
-    const doc = new DocumentBuilder().header('a').footer('b').build()
+    const doc = docWith((doc) => [createHeaderFooter(doc, 'footer', 'b'), createHeaderFooter(doc, 'header', 'a')])
     const items = doc.sections[0]!.paragraphs[0]!.runs[0]!.items
     const footer = items.find((i) => i.type === 'footer')!
     Object.assign(footer, { textDirection: TextDirection.Vertical, verticalAlign: VerticalAlign.Bottom, listUnknownBits: 1 << 24 })
