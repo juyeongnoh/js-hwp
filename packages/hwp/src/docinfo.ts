@@ -768,8 +768,9 @@ export function serializeDocInfo(doc: HwpDocument): Uint8Array {
 
   writer.write(DocInfoTag.DocumentProperties, writeDocumentProperties(doc));
   writer.nested(DocInfoTag.IdMappings, writeIdMappings(doc), () => {
+    const binIds = binDataStreamIds(doc.binData);
     doc.binData.forEach((item, index) => {
-      writer.write(DocInfoTag.BinData, writeBinData(item, index));
+      writer.write(DocInfoTag.BinData, writeBinData(item, binIds[index]!));
     });
 
     for (const fonts of doc.fonts)
@@ -840,11 +841,47 @@ function writeIdMappings(doc: HwpDocument): ByteWriter {
 }
 
 /**
- * `index`가 HWP가 스트림 이름을 짓는 데 쓰는 수치 id가 된다. 그래서 레코드와
- * `BinData/BIN%04X.ext`가 항상 일치한다. 모델의 `id`는 건드리지 않는다. HWPX가
- * 그걸 다른 이름 짓기 방식에 쓰기 때문이다.
+ * BIN_DATA 항목마다 레코드의 BinData ID(스트림 이름 `BIN%04X`의 수)를 정한다. 링크 항목은 ID가 없어 0이다.
+ *
+ * 개체는 BinData를 레코드 순번(1부터)으로 가리키지만, 레코드 안의 ID는 그 순번과 다를 수 있다. 한글은 링크가 아닌
+ * 항목만 세어 ID를 매긴다. 링크 동영상 뒤의 썸네일은 두 번째 레코드인데 ID 1(`BIN0001.bmp`)이다(정정 123,
+ * `experiments/shape-video`). 그래서 파일에서 읽은 `BIN%04X` 꼴의 `id`는 그대로 쓰고, 그런 `id`가 없거나 앞
+ * 항목과 겹치는 항목만 순번 + 1을, 그것도 겹치면 비어 있는 가장 작은 수를 쓴다. HWPX에서 온 다른 꼴의 `id`는
+ * 바꾸지 않는다.
  */
-function writeBinData(item: BinDataItem, index: number): ByteWriter {
+export function binDataStreamIds(items: readonly BinDataItem[]): number[] {
+  const ids = items.map(() => 0);
+  const used = new Set<number>();
+  items.forEach((item, index) => {
+    if (item.type === BinDataType.Link) return;
+    const match = /^BIN([0-9A-F]{4})$/i.exec(item.id ?? "");
+    const id = match ? parseInt(match[1]!, 16) : 0;
+    if (id > 0 && !used.has(id)) {
+      ids[index] = id;
+      used.add(id);
+    }
+  });
+  let next = 1;
+  items.forEach((item, index) => {
+    if (item.type === BinDataType.Link || ids[index]) return;
+    let id = index + 1;
+    if (used.has(id)) {
+      while (used.has(next)) next++;
+      id = next;
+    }
+    if (id > 0xffff)
+      throw new RangeError("BinData ID가 65535를 넘는다.");
+    ids[index] = id;
+    used.add(id);
+  });
+  return ids;
+}
+
+/**
+ * `id`는 {@link binDataStreamIds}가 정한 BinData ID다. 같은 수로 `BinData/BIN%04X.ext`를 지어 레코드와 스트림이
+ * 늘 맞는다.
+ */
+function writeBinData(item: BinDataItem, id: number): ByteWriter {
   const writer = new ByteWriter();
   let properties = 0;
   properties = setBits(properties, 0, 3, item.type);
@@ -862,7 +899,7 @@ function writeBinData(item: BinDataItem, index: number): ByteWriter {
     return writer;
   }
 
-  writer.uint16(index + 1);
+  writer.uint16(id);
   if (item.type === BinDataType.Embedding) writer.string(item.extension ?? "");
   else if (item.type === BinDataType.Storage && item.extension !== undefined)
     writer.string(item.extension);

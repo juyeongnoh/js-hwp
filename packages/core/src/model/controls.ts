@@ -1010,6 +1010,49 @@ export interface OleControl extends ShapeBase {
   oleTrailing?: Uint8Array;
 }
 
+/** 동영상 타입(표 124). */
+export enum VideoKind {
+  /** 로컬 동영상. "문서에 포함"을 켜면 영상이 EMBEDDING, 끄면 LINK 항목이다. */
+  Local = 0,
+  /** 웹 동영상. 퍼가기 태그만 저장한다. */
+  Web = 1,
+}
+
+/**
+ * 동영상 개체(`$vid`, 4.3.9.8). 도형별 레코드 VIDEO_DATA(0x062, 명세 표 122의 `HWPTAG_VIDEO_TDATA`)를 펼친 것이다.
+ * 레코드는 동영상 타입 INT32 뒤에 타입별 속성이 온다. 개체 공통 속성은 다른 개체처럼 CTRL_HEADER에 있다.
+ * SHAPE_COMPONENT에는 선·채우기·그림자가 없다(E66, `experiments/shape-video`).
+ */
+export type VideoControl = LocalVideoControl | WebVideoControl;
+
+interface VideoBase extends ShapeBase {
+  type: "video";
+  /**
+   * 썸네일 그림. {@link HwpDocument.binData}의 인덱스(파일의 BinData ID에서 1을 뺀 값)다. 한글 2024는 로컬
+   * 동영상에 BMP, YouTube 동영상에 JPG를 EMBEDDING으로 넣었다.
+   */
+  thumbnailBinDataId: number;
+  /** 타입별 속성 뒤의 바이트. 한글이 만든 레코드에는 없다. 그대로 붙인다. */
+  videoTrailing?: Uint8Array;
+}
+
+/** 로컬 동영상(표 125). */
+export interface LocalVideoControl extends VideoBase {
+  videoKind: VideoKind.Local;
+  /** 영상 파일. {@link HwpDocument.binData}의 인덱스다. 문서에 포함하면 EMBEDDING, 아니면 LINK 항목이다. */
+  videoBinDataId: number;
+}
+
+/** 웹 동영상(표 126). */
+export interface WebVideoControl extends VideoBase {
+  videoKind: VideoKind.Web;
+  /**
+   * "동영상 태그" 칸에 넣은 퍼가기 태그(예: YouTube `<iframe …>`). 파일에는 명세에 없는 글자 수 UINT16 뒤에
+   * WCHAR로 저장된다(정정 124).
+   */
+  webTag: string;
+}
+
 /**
  * 묶음(`$con`, HWPX `hp:container`). 명세는 묶음 개체 속성을 HWPTAG_SHAPE_COMPONENT_CONTAINER 레코드로
  * 적었지만 한글은 그 레코드를 쓰지 않는다. 묶음은 SHAPE_COMPONENT `$con` 하나이고, 렌더링 정보 뒤에 자식 수,
@@ -1068,6 +1111,7 @@ export type GroupChild =
       | PolygonControl
       | CurveControl
       | OleControl
+      | VideoControl
       | ContainerControl
     >
   | UnknownGroupChild;
@@ -1083,6 +1127,7 @@ export type DrawingControl =
   | ConnectLineControl
   | TextArtControl
   | OleControl
+  | VideoControl
   | ContainerControl;
 
 // ---------------------------------------------------------------------------

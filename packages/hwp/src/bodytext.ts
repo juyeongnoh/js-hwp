@@ -34,6 +34,8 @@ import {
   type CurveControl,
   type PictureControl,
   type OleControl,
+  type VideoControl,
+  VideoKind,
   type ContainerControl,
   type GroupChild,
   type UnknownGroupChild,
@@ -1655,6 +1657,7 @@ const SHAPE_KINDS: Record<
     read: readPictureShape,
   },
   $ole: { type: "ole", tag: SectionTag.ShapeComponentOle, read: readOleShape },
+  $vid: { type: "video", tag: SectionTag.VideoData, read: readVideoShape },
 };
 
 /** 모델로 읽고 쓰는 도형 컨트롤. */
@@ -1666,14 +1669,17 @@ type ModeledShape =
   | PolygonControl
   | CurveControl
   | PictureControl
-  | OleControl;
+  | OleControl
+  | VideoControl;
 
 const readPoint = (r: ByteReader): Point => ({ x: r.int32(), y: r.int32() });
 const writePoint = (w: ByteWriter, p: Point): ByteWriter =>
   w.int32(p.x).int32(p.y);
 
-/** 도형별 필드: 컨트롤에서 ShapeBase와 type을 뺀 것. */
-type Specific<T extends ModeledShape> = Omit<T, keyof ShapeBase | "type">;
+/** 도형별 필드: 컨트롤에서 ShapeBase와 type을 뺀 것. 동영상처럼 유니언이면 갈래마다 뺀다. */
+type Specific<T extends ModeledShape> = T extends unknown
+  ? Omit<T, keyof ShapeBase | "type">
+  : never;
 
 /** 타원 속성(표 97)에서 아는 비트: bit 1 호로 바뀌었는지, bit 8~15 호 종류(정정 99). */
 const ELLIPSE_KNOWN = 0xff02;
@@ -2179,6 +2185,66 @@ export function writeOleShape(ole: Specific<OleControl>): ByteWriter {
       throw new RangeError("OLE 인스턴스 ID 없이 뒤 바이트를 쓸 수 없다.");
     w.bytes(ole.oleTrailing);
   }
+  return w;
+}
+
+/**
+ * 동영상 개체 속성(표 123~126, VIDEO_DATA): 동영상 타입 INT32 뒤에 로컬은 영상·썸네일 BinData ID UINT16 두 개,
+ * 웹은 글자 수 UINT16(명세에 없다, 정정 124), 태그 WCHAR, 썸네일 BinData ID UINT16이 온다. 그 뒤 바이트는
+ * `videoTrailing`이다. 타입이 0·1이 아니거나, 레코드가 짧거나, BinData ID가 0(가리키는 항목이 없다)이면 읽지
+ * 않는다. 호출하는 쪽이 원본을 보존한다.
+ */
+export function readVideoShape(
+  payload: Uint8Array,
+): Specific<VideoControl> | undefined {
+  const r = new ByteReader(payload);
+  if (!r.hasMore(4)) return undefined;
+  const kind = r.int32();
+  let video: Specific<VideoControl>;
+  if (kind === VideoKind.Local) {
+    if (!r.hasMore(4)) return undefined;
+    const videoId = r.uint16();
+    const thumbnailId = r.uint16();
+    if (videoId === 0 || thumbnailId === 0) return undefined;
+    video = {
+      videoKind: VideoKind.Local,
+      videoBinDataId: videoId - 1,
+      thumbnailBinDataId: thumbnailId - 1,
+    };
+  } else if (kind === VideoKind.Web) {
+    if (!r.hasMore(2)) return undefined;
+    const length = r.uint16();
+    if (!r.hasMore(2 * length + 2)) return undefined;
+    const webTag = r.wchars(length);
+    const thumbnailId = r.uint16();
+    if (thumbnailId === 0) return undefined;
+    video = {
+      videoKind: VideoKind.Web,
+      webTag,
+      thumbnailBinDataId: thumbnailId - 1,
+    };
+  } else return undefined;
+  if (r.hasMore()) video.videoTrailing = r.rest().slice();
+  return video;
+}
+
+export function writeVideoShape(video: Specific<VideoControl>): ByteWriter {
+  const w = new ByteWriter();
+  if (video.videoKind === VideoKind.Local) {
+    w.int32(VideoKind.Local)
+      .uint16(toBinItemId(video.videoBinDataId, "동영상 BinData ID"))
+      .uint16(toBinItemId(video.thumbnailBinDataId, "썸네일 BinData ID"));
+  } else if (video.videoKind === VideoKind.Web) {
+    if (video.webTag.length > 0xffff)
+      throw new RangeError("웹 동영상 태그는 65535글자 이하여야 한다.");
+    w.int32(VideoKind.Web)
+      .string(video.webTag)
+      .uint16(toBinItemId(video.thumbnailBinDataId, "썸네일 BinData ID"));
+  } else
+    throw new RangeError(
+      `동영상 타입 ${(video as { videoKind: unknown }).videoKind}는 0(로컬) 또는 1(웹)이어야 한다.`,
+    );
+  if (video.videoTrailing) w.bytes(video.videoTrailing);
   return w;
 }
 
@@ -2812,6 +2878,7 @@ function controlCharFor(control: Control): number {
     case "container":
     case "textArt":
     case "ole":
+    case "video":
       return CHAR_OBJECT;
     case "header":
     case "footer":
@@ -3071,6 +3138,7 @@ function writeControl(
     case "polygon":
     case "curve":
     case "ole":
+    case "video":
     case "container":
       writeDrawingObject(writer, doc, control);
       return;
@@ -3495,7 +3563,8 @@ function writeDrawingObject(
   const objectKind =
     control.type === "picture" ||
     control.type === "container" ||
-    control.type === "ole"
+    control.type === "ole" ||
+    control.type === "video"
       ? 1
       : 0;
   writeObjectPlacement(
@@ -3564,6 +3633,12 @@ function shapeSpecific(
         shapeId: "$ole",
         tag: SectionTag.ShapeComponentOle,
         specific: writeOleShape(object),
+      };
+    case "video":
+      return {
+        shapeId: "$vid",
+        tag: SectionTag.VideoData,
+        specific: writeVideoShape(object),
       };
   }
 }

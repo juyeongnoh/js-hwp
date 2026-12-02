@@ -88,6 +88,8 @@ INT32 배열이다. 순서는 바이너리 데이터, 글꼴 7종(한글, 영어
 
 EMBEDDING의 전체 길이는 **6 + 2×len3**다. 스트림 이름은 **`BinData/BIN%04X.확장자`** 이고, `%04X`는 위 아이디다. 한글 2024가 넣은 PNG 그림은 속성 `0x0021`(EMBEDDING, 압축 안 함)이고 스트림은 압축하지 않은 원본 파일이다(E54). 코덱은 스트림을 항목의 압축 설정대로 쓰고, 0(기본값)이면 FileHeader의 압축 플래그를 따른다.
 
+**아이디는 레코드 순번과 다를 수 있다**(정정 123, E66). 개체(그림, OLE, 동영상)는 BinData를 BIN_DATA 레코드 순번(1부터)으로 가리킨다. 위 아이디와 스트림 이름은 한글이 링크가 아닌 항목만 세어 매긴다. "문서에 포함"을 끈 동영상은 첫 레코드가 LINK이고 썸네일이 두 번째 레코드다. 개체는 썸네일을 2로 가리키지만 레코드 안 아이디와 스트림 이름은 1(`BIN0001.bmp`)이다. 코덱은 파일에서 읽은 아이디(모델 `id`의 `BIN%04X`)를 그대로 쓰고, 아이디가 없는 항목만 순번 + 1을, 겹치면 빈 가장 작은 수를 쓴다(`binDataStreamIds`).
+
 한글 2024가 넣은 OLE 개체(차트 포함)는 속성 `0x0002`(STORAGE, 압축은 기본값)이고 레코드는 `0200 0100 0300 'OLE'`다. 스트림 이름은 `BIN0001.OLE`이고, 풀면 **뒤 길이 UINT32 다음에 Compound File**(`D0 CF 11 E0`)이다(정정 122, E65). 코덱은 STORAGE의 확장자를 레코드에 있을 때만 읽고 쓴다. 스트림 내용은 해석하지 않고 그대로 둔다.
 
 **[표 18] 바이너리 데이터 속성**
@@ -478,7 +480,7 @@ PARA_HEADER (0)
 
 ### 그리기 개체 (`gso `, SHAPE_COMPONENT)
 
-그리기 개체와 그림은 CTRL_HEADER ctrlId가 모두 `gso `다(정정 77). 개체의 종류와 모양은 그 아래 레코드에 있다. 명세 4.3.9.2는 SHAPE_COMPONENT 한 레코드에 개체 요소 속성, 테두리 선, 채우기, 글상자가 이어지는 것처럼 적었지만 실제 배치는 아래와 같다. 근거는 정정 77, 89~91과 E37~E39, `experiments/object-common-props`, `experiments/shape-outline-style`, `experiments/shape-shadow`다. 코덱은 `readShapeComponent`/`writeShapeComponent`이고 모델은 `ShapeComponent`다(괄호 안 이름). 사각형·선·타원·호·다각형·곡선·그림은 각각의 컨트롤(`RectangleControl`, `PictureControl` 등)로 읽고 SHAPE_COMPONENT와 도형별 레코드의 필드를 컨트롤에 펼친다(`ShapeBase`). 묶음은 `ContainerControl`로 읽는다(아래 "묶음 개체"). OLE는 `OleControl`로 읽는다(아래 "OLE 개체"). 그 밖의 개체(글맵시, 연결선 등)는 `unknown`으로 읽고 `shapeComponent` 필드에 둔다.
+그리기 개체와 그림은 CTRL_HEADER ctrlId가 모두 `gso `다(정정 77). 개체의 종류와 모양은 그 아래 레코드에 있다. 명세 4.3.9.2는 SHAPE_COMPONENT 한 레코드에 개체 요소 속성, 테두리 선, 채우기, 글상자가 이어지는 것처럼 적었지만 실제 배치는 아래와 같다. 근거는 정정 77, 89~91과 E37~E39, `experiments/object-common-props`, `experiments/shape-outline-style`, `experiments/shape-shadow`다. 코덱은 `readShapeComponent`/`writeShapeComponent`이고 모델은 `ShapeComponent`다(괄호 안 이름). 사각형·선·타원·호·다각형·곡선·그림은 각각의 컨트롤(`RectangleControl`, `PictureControl` 등)로 읽고 SHAPE_COMPONENT와 도형별 레코드의 필드를 컨트롤에 펼친다(`ShapeBase`). 묶음은 `ContainerControl`로 읽는다(아래 "묶음 개체"). OLE는 `OleControl`로 읽는다(아래 "OLE 개체"). 동영상은 `VideoControl`로 읽는다(아래 "동영상 개체"). 그 밖의 개체(글맵시, 연결선 등)는 `unknown`으로 읽고 `shapeComponent` 필드에 둔다.
 
 ```
 CTRL_HEADER 'gso '            ctrlId + 개체 공통 속성 (placement)
@@ -659,6 +661,29 @@ CTRL_HEADER 'gso '            개체 공통 속성(묶음 전체). 자식에는 
 | 22~31 | **명세에 없음.** 한글은 켜진 비트를 그대로 둔다 (`oleUnknownBits`) |
 
 한글은 24바이트 레코드도 이 배치로 읽는다(속성 UINT32라 extent가 2바이트 밀린다). 26바이트(인스턴스 ID 없음)면 새 ID를 붙이고, 30바이트 뒤 바이트는 버린다. 코덱은 26바이트 이상이고 BinData ID가 0이 아닐 때만 모델로 읽고, 인스턴스 ID 뒤 바이트는 `oleTrailing`으로 보존한다. 개체 공통 속성 번호 종류는 그림(1, HWPX `PICTURE`)이다. 차트는 번호 종류 칸(bit 26~28)이 5였고(HWPX는 `PICTURE`. 그림에서도 본 값이다), SHAPE_COMPONENT 개체 요소 속성은 차트 `0xB0000`, 한셀 개체 `0x80000`이었다.
+
+**동영상 개체(`$vid`).** 입력 › 멀티미디어 › 동영상으로 넣은 개체다(4.3.9.8). 배치는 OLE와 같다. CTRL_HEADER `gso ` 아래 SHAPE_COMPONENT `$vid`가 오고, 그 SHAPE_COMPONENT에는 선·채우기·그림자가 없다. 도형별 레코드는 그 자식 **VIDEO_DATA**(태그 98, 0x062)다. 명세 표 122는 이름을 `HWPTAG_VIDEO_TDATA`로 적었고, 개체 공통 속성이 이 레코드에 있다고 적었다. 실제로는 다른 개체처럼 CTRL_HEADER에 있다(정정 124, E66, `experiments/shape-video`). 코덱은 `VideoControl`로 읽고, 묶음 안 동영상도 같은 경로다.
+
+| 오프셋 | 자료형 | 설명 |
+| --- | --- | --- |
+| 0 | INT32 | 동영상 타입 (`videoKind`): 0 로컬, 1 웹 |
+
+로컬(타입 0), 전체 8바이트:
+
+| 오프셋 | 자료형 | 설명 |
+| --- | --- | --- |
+| 4 | UINT16 | 영상 BinData ID. 1부터 (`videoBinDataId`는 0부터). "문서에 포함"을 켜면 EMBEDDING(`mp4`, 압축 안 함 `0x21`), 끄면 LINK 항목 |
+| 6 | UINT16 | 썸네일 BinData ID (`thumbnailBinDataId`). 한글 2024는 BMP를 EMBEDDING(압축 기본값)으로 넣었다 |
+
+웹(타입 1), 전체 4 + 2 + 2×len + 2바이트:
+
+| 오프셋 | 자료형 | 설명 |
+| --- | --- | --- |
+| 4 | UINT16 | **명세에 없음.** 태그 글자 수 len |
+| 6 | WCHAR ×len | "동영상 태그" 칸의 퍼가기 태그 (`webTag`). 예: YouTube `<iframe …>` |
+| 6 + 2×len | UINT16 | 썸네일 BinData ID. 한글이 넣을 때 서비스에서 받은 JPG(YouTube 480×360)를 EMBEDDING, 압축 안 함으로 넣었다. 그 뒤로 다시 받지 않는다 |
+
+개체 공통 속성 번호 종류는 그림(1)이고 설명은 "동영상입니다."다. 동영상이 든 문서는 FileHeader 속성 bit 16(비디오 컨트롤)이 켜져 있다. 코덱은 모델에 동영상이 있으면 이 비트를 켠다. 파일에는 태그와 썸네일만 있고 영상이 재생되는지는 나타나지 않는다. 코덱은 타입이 0·1이 아니거나, 레코드가 짧거나, BinData ID가 0이면 원본을 보존하고, 타입별 속성 뒤 바이트는 `videoTrailing`으로 보존한다.
 
 ### 구역 정의 (`secd`)
 

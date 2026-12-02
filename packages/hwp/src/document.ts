@@ -5,7 +5,14 @@
  * 각 `BodyText/Section{N}`.
  */
 
-import { BinDataType, type HwpDocument, createDocument } from "@js-hwp/core";
+import {
+  BinDataType,
+  type Control,
+  type GroupChild,
+  type HwpDocument,
+  createDocument,
+  walkControls,
+} from "@js-hwp/core";
 import {
   find as findCfb,
   read as readCfb,
@@ -14,7 +21,11 @@ import {
 } from "cfb";
 import { HwpFormatError } from "./bytes.js";
 import { maybeDeflate, maybeInflate } from "./compress.js";
-import { parseDocInfo, serializeDocInfo } from "./docinfo.js";
+import {
+  binDataStreamIds,
+  parseDocInfo,
+  serializeDocInfo,
+} from "./docinfo.js";
 import { parseSection, serializeSection } from "./bodytext.js";
 import {
   type FileHeader,
@@ -264,6 +275,8 @@ export function serializeHwp(
 
   const fileHeader: FileHeader = createFileHeader(doc.version, {
     compressed: compress,
+    // 한글은 동영상이 든 문서에 bit 16(비디오 컨트롤)을 켠다(E66, experiments/shape-video).
+    hasVideoControl: hasVideo(doc),
   });
   const streams: Record<string, Uint8Array> = {
     FileHeader: serializeFileHeader(fileHeader),
@@ -277,10 +290,11 @@ export function serializeHwp(
     );
   });
 
+  const binIds = binDataStreamIds(doc.binData);
   doc.binData.forEach((item, index) => {
-    if (!item.data) return;
+    if (!item.data || !binIds[index]) return;
     // 항목의 압축 설정(BIN_DATA 속성 bit 4~5)이 없으면 저장소 기본값(FileHeader 압축 플래그)을 따른다.
-    streams[`BinData/${binDataStreamName(index, item.extension)}`] =
+    streams[`BinData/${binDataStreamName(binIds[index]!, item.extension)}`] =
       maybeDeflate(item.data, item.compressed ?? compress);
   });
 
@@ -302,9 +316,18 @@ export function serializeHwp(
 const sectionNumber = (path: string): number =>
   Number(/(\d+)$/.exec(path)?.[1] ?? 0);
 
-/** HWP는 임베드된 바이너리를 1부터 시작하는 `BIN%04X.ext`로 이름 짓는다. */
-export const binDataStreamName = (index: number, extension?: string): string =>
-  `BIN${(index + 1).toString(16).toUpperCase().padStart(4, "0")}${extension ? `.${extension}` : ""}`;
+/** 문서에 동영상 개체가 있는지. 묶음 안 동영상도 센다. */
+function hasVideo(doc: HwpDocument): boolean {
+  const visit = (c: Control | GroupChild): boolean =>
+    c.type === "video" ||
+    (c.type === "container" && c.children.some(visit));
+  for (const control of walkControls(doc)) if (visit(control)) return true;
+  return false;
+}
+
+/** HWP는 임베드된 바이너리를 BIN_DATA 레코드의 BinData ID로 `BIN%04X.ext`라 이름 짓는다. */
+export const binDataStreamName = (id: number, extension?: string): string =>
+  `BIN${id.toString(16).toUpperCase().padStart(4, "0")}${extension ? `.${extension}` : ""}`;
 
 function safeInflate(data: Uint8Array, compressed: boolean): Uint8Array {
   if (!compressed) return data;
