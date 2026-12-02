@@ -130,6 +130,7 @@
 | 122  | 18쪽 (PDF 23쪽), 표 17 「바이너리 데이터」, 22쪽 (PDF 27쪽) 4.2 BinData 스토리지 | 확장자는 EMBEDDING일 때만. STORAGE 스트림의 형식 기재 없음 | 한글은 STORAGE(OLE)에도 확장자 `OLE`를 쓰고 스트림 이름은 `BIN0001.OLE`다(전체 길이 6 + 2×len3). 스트림은 (저장소 기본 압축을 풀면) 뒤 길이 UINT32 다음에 Compound File이다. | 아래 E65. 한글 2024가 넣은 차트·한셀 개체·연결 개체 모두 같았다. |
 | 123  | 18쪽 (PDF 23쪽), 표 17 「바이너리 데이터」, 56쪽 (PDF 61쪽) 표 125 「로컬 동영상 속성」 | EMBEDDING/STORAGE의 "BinData ID"와 개체가 쓰는 "BinData ID"를 같은 이름으로 적음. 스트림 이름은 `BIN%04X` | 둘은 다른 수일 수 있다. 개체(그림, OLE, 동영상)는 BIN_DATA **레코드 순번**(1부터)으로 가리키고, 레코드 안의 ID와 스트림 이름은 한글이 **링크가 아닌 항목만 세어** 매긴다. 링크 동영상 뒤의 썸네일은 두 번째 레코드(개체가 쓰는 ID 2)인데 레코드 안 ID는 1, 스트림은 `BIN0001.bmp`다. 링크 항목이 없으면 두 수가 같다. | 아래 E66. 한글 2024가 "문서에 포함"을 끄고 넣은 로컬 동영상. |
 | 124  | 56쪽 (PDF 61쪽), 4.3.9.8 표 122 「동영상 개체」, 표 123 「동영상 개체 속성」, 표 126 「웹 동영상 속성」 | 태그 `HWPTAG_VIDEO_TDATA`. 개체 공통 속성 n + 동영상 개체 속성 n2. 웹 동영상은 `WCHAR array[len]` 웹 태그, UINT16 썸네일 BinData ID. 전체 길이 (2×len)+2 | 태그는 표 57의 `HWPTAG_VIDEO_DATA`(HWPTAG_BEGIN+82, 0x062)다. 개체 공통 속성은 이 레코드에 없고 다른 개체처럼 CTRL_HEADER에 있다. 배치는 CTRL_HEADER `gso `, 그 자식 SHAPE_COMPONENT `$vid`(선·채우기·그림자 없음), 다시 그 자식 VIDEO_DATA다. 웹 태그 앞에 **글자 수 UINT16**이 있어 웹 동영상 속성은 2 + 2×len + 2바이트다. 표 123의 전체 길이 "n + n2"는 표 122를 옮긴 것이고 4 + n이다. | 아래 E66. YouTube 태그 122글자로 VIDEO_DATA가 252바이트(4 + 2 + 244 + 2)였다. |
+| 125  | 55쪽 (PDF 60쪽), 4.3.9.6 「차트 개체」 | 최상위 storage에 "Contents", "OOXMLChartContents" stream이 저장될 수 있다. 한글 2018의 "Contents"는 OOXML 차트를 구 버전 차트로 변환한 예비 데이터 | 한글 2024가 넣은 차트 저장소에는 `Contents`, `OOXMLChartContents`와 함께 **`OlePres000`**(OLE 미리보기)이 있다. 한글 2024는 `OOXMLChartContents`로 차트를 그리고, 다시 저장할 때 `Contents`와 `OlePres000`을 그것에서 다시 만든다. `Contents`나 `OOXMLChartContents` 중 하나라도 없으면 파일을 열지 못한다. | 아래 E67. `Contents`만 고친 값은 그려지지 않았고 다시 저장하면 사라졌다. |
 
 ## 2026-10-28 실험 기록
 
@@ -1880,3 +1881,41 @@ Windows용 한글 2024(13.0.0.4226)에서 입력 › 멀티미디어 › 동영�
 - 한글이 받는 웹 태그의 범위(YouTube 외 서비스)와 재생되지 않는 조건.
 - 동영상을 지운 문서에서 한글이 bit 16을 끄는지.
 - 링크가 아닌 항목만 세어 ID를 매기는 규칙이 그림·OLE를 섞어 넣거나 지운 뒤에도 같은지.
+
+## 2026-12-02 실험 기록: 차트 개체 (4.3.9.6)
+
+### E67. 차트 저장소의 스트림과 데이터 편집
+
+E65의 `chart`(입력 › 차트 › 세로 막대형)를 기반으로, BinData 저장소(UINT32 길이 + Compound File) 안 스트림을 고친 파일과 이 코덱으로 데이터를 고친 파일을 Windows용 한글 2024(13.0.0.4226)에서 자동화(COM)로 그리고(`render-hwp-page.py`) 다시 저장했다(`resave-hwp.py`). 실험 파일은 `experiments/shape-chart`에 있다.
+
+차트 저장소의 스트림은 `Contents`(9049B, 옛 한글 차트. `VtChart`, `VtDataGrid`, `VtDouble` 같은 클래스 이름과 값이 이어진다), `OOXMLChartContents`(5091B, UTF-8 `c:chartSpace`), `OlePres000`(255878B, 미리보기. OLE 관례대로 이름 앞에 0x02가 붙는다)이다. 계열 3개 × 항목 4개이고 데이터 참조는 `Sheet1!$B$1`(계열 이름), `Sheet1!$A$2:$A$5`(항목), `Sheet1!$B$2:$B$5`(값)다.
+
+| 파일 | 고친 곳 | 한글 |
+| --- | --- | --- |
+| `rewrap` | 저장소를 SheetJS로 다시 씀(내용 같음) | 같게 그림 |
+| `ooxml-value` | OOXML 첫 값 4.3 → 9.9 | **9.9로 그림** |
+| `contents-value` | Contents의 같은 값(VtDouble) → 9.9 | 4.3으로 그림. 다시 저장하면 Contents가 4.3으로 돌아감 |
+| `no-pres` | OlePres000 지움 | 같게 그림. 다시 저장하면 OlePres000을 새로 만듦 |
+| `no-pres-ooxml-value`, `no-pres-contents-value` | 위 둘 + OlePres000 지움 | 각각 9.9, 4.3으로 그림 |
+| `no-ooxml` | OOXMLChartContents 지움 | **열지 못함** |
+| `no-contents` | Contents 지움 | **열지 못함** |
+
+- 차트는 미리보기가 아니라 OOXML로 그린다. `ooxml-value`를 다시 저장하자 Contents의 4.3이 9.9가 되고 OlePres000이 새로 그려졌다. OOXML은 고친 그대로 남았다.
+- SheetJS가 저장소에 넣는 `Sh33tJ5` 스트림은 한글이 그대로 둔다.
+- 차트 제목 요소(`c:title`)에 글자가 없으면 "차트 제목"을, 계열을 하나로 줄이면 그 계열 이름을 제목으로 그렸다.
+
+코덱으로 `OOXMLChartContents`의 계열만 고친 파일(`make-chart-edit.ts`): 값(`edit-values`), 항목·계열 이름에 `&`, `<`, `>`(`edit-names`), 계열 2개 추가(`edit-add-series`), 계열 1개로(`edit-remove-series`), 항목 2개 추가(`edit-add-category`), 항목 2개로(`edit-remove-category`), 빈 칸(`edit-empty-cell`, `c:pt` 없음), 음수(`edit-negative`). 한글은 모두 고친 값대로 그렸고, 늘린 계열에는 다음 색을 썼다. 다시 저장한 파일의 `OOXMLChartContents`는 코덱이 쓴 것과 바이트까지 같았고, `Contents`는 고친 값으로 다시 만들어졌다.
+
+**코덱**
+
+- `readChart`가 BinData 저장소의 `OOXMLChartContents`에서 차트 종류, 항목, 계열 이름·값, 제목을 읽는다. 차트 데이터는 모델에 보관하지 않는다.
+- `setChartData`가 `OOXMLChartContents`의 계열(`c:ser`)만 고치고 저장소를 다시 쓴다. 고치지 않은 XML은 원문 그대로다(`xml.ts`). 계열을 늘리면 마지막 계열을 복사해 `c:idx`·`c:order`를 이어 매기고 `c:dPt`는 옮기지 않는다. 참조 범위는 한글 데이터 편집 창처럼 열 방향(첫 계열이 한 행이면 행 방향)으로 다시 쓴다. `Contents`와 `OlePres000`은 옛 값으로 남는다.
+- 고치지 않은 차트는 BinData 바이트가 그대로다(`packages/hwp/test/chart.test.ts`).
+
+**확인하지 않은 것**
+
+- 한글 데이터 편집 창에서 계열·항목을 늘리거나 줄일 때 한글이 쓰는 OOXML(참조 범위, `c:dPt`, 색). 지금은 코덱이 쓴 것을 한글이 받아들이는 것만 봤다.
+- `Contents`가 옛 값인 파일을 한글 2018 이전 버전이 어떻게 그리는지.
+- 행 방향 차트, 숫자 항목(`c:numRef`), 분산형·거품형(`c:xVal`·`c:yVal`), 혼합 차트. 분산형·거품형은 편집하지 않는다.
+- 한글 데이터 편집 창이 받는 항목·계열 수의 상한.
+- `Contents`(VtChart) 형식. 명세가 가리키는 첨부 문서가 없어 해석하지 않았다.

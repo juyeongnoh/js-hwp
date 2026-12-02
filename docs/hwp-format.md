@@ -662,6 +662,8 @@ CTRL_HEADER 'gso '            개체 공통 속성(묶음 전체). 자식에는 
 
 한글은 24바이트 레코드도 이 배치로 읽는다(속성 UINT32라 extent가 2바이트 밀린다). 26바이트(인스턴스 ID 없음)면 새 ID를 붙이고, 30바이트 뒤 바이트는 버린다. 코덱은 26바이트 이상이고 BinData ID가 0이 아닐 때만 모델로 읽고, 인스턴스 ID 뒤 바이트는 `oleTrailing`으로 보존한다. 개체 공통 속성 번호 종류는 그림(1, HWPX `PICTURE`)이다. 차트는 번호 종류 칸(bit 26~28)이 5였고(HWPX는 `PICTURE`. 그림에서도 본 값이다), SHAPE_COMPONENT 개체 요소 속성은 차트 `0xB0000`, 한셀 개체 `0x80000`이었다.
 
+**차트.** 차트는 개체 종류 0인 OLE 개체다(4.3.9.6). BinData 저장소의 Compound File 맨 위에 `Contents`(옛 한글 차트), `OOXMLChartContents`(DrawingML `c:chartSpace`, UTF-8), `OlePres000`(미리보기)이 있다. 한글 2024는 `OOXMLChartContents`로 그리고 다시 저장할 때 나머지 둘을 그것에서 다시 만든다. `Contents`나 `OOXMLChartContents`가 없으면 열지 못한다(정정 125, E67, `experiments/shape-chart`). 코덱은 `readChart`로 OOXML의 계열(`c:ser`)을 `ChartInfo`(항목, 계열 이름·값, 종류, 제목)로 읽고, `setChartData`로 OOXML의 계열만 고친다. 고치지 않은 XML과 다른 스트림은 그대로 둔다.
+
 **동영상 개체(`$vid`).** 입력 › 멀티미디어 › 동영상으로 넣은 개체다(4.3.9.8). 배치는 OLE와 같다. CTRL_HEADER `gso ` 아래 SHAPE_COMPONENT `$vid`가 오고, 그 SHAPE_COMPONENT에는 선·채우기·그림자가 없다. 도형별 레코드는 그 자식 **VIDEO_DATA**(태그 98, 0x062)다. 명세 표 122는 이름을 `HWPTAG_VIDEO_TDATA`로 적었고, 개체 공통 속성이 이 레코드에 있다고 적었다. 실제로는 다른 개체처럼 CTRL_HEADER에 있다(정정 124, E66, `experiments/shape-video`). 코덱은 `VideoControl`로 읽고, 묶음 안 동영상도 같은 경로다.
 
 | 오프셋 | 자료형 | 설명 |

@@ -43,3 +43,15 @@ export {
 export { inflate, deflate, maybeInflate, maybeDeflate } from './compress.js'
 export { ByteReader, ByteWriter, HwpFormatError, bit, bits, setBit, setBits } from './bytes.js'
 export { DocInfoTag, SectionTag, CtrlId, HWPTAG_BEGIN, tagName } from './tags.js'
+export {
+  isChart,
+  readChart,
+  readChartXml,
+  setChartData,
+  setChartDataXml,
+  validateChartData,
+  readOleStorage,
+  writeOleStorage,
+  CHART_OOXML_STREAM,
+  CHART_CONTENTS_STREAM,
+} from './chart.js'
