@@ -1,7 +1,7 @@
 {
   "name": "@js-hwp/core",
-  "version": "0.0.1",
-  "description": "Document model, builder API and format-agnostic editing operations for HWP documents",
+  "version": "0.0.2",
+  "description": "Document model and format-agnostic creation and editing operations for HWP documents",
   "license": "MIT",
   "publishConfig": {
     "access": "public"

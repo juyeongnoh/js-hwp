@@ -11,10 +11,11 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "typecheck": "tsc -b --pretty",
+    "typecheck:watch": "tsc -b --pretty --watch",
+    "typecheck:watch:hwp": "tsc -b packages/hwp --pretty --watch",
     "test": "vitest run",
     "test:watch": "vitest",
-    "editor": "npm run dev -w apps/editor",
-    "clean": "rm -rf packages/*/dist apps/*/dist apps/*/out .tsbuildinfo",
+    "clean": "rm -rf packages/*/dist .tsbuildinfo",
     "check:deps": "node scripts/check-deps.mjs",
     "check:publish": "node scripts/check-publish.mjs",
     "check": "npm run check:deps && npm run typecheck && npm test && npm run build && npm run check:publish",
@@ -32,7 +33,6 @@
   },
   "license": "MIT",
   "workspaces": [
-    "packages/*",
-    "apps/*"
+    "packages/*"
   ]
 }

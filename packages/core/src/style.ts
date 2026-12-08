@@ -17,11 +17,11 @@ import {
   LineStyle,
   type ParaShape,
   type PerLang,
-  StrikeoutKind,
+  ShadowKind,
   UnderlineKind,
   VerticalAlign,
 } from './model/docinfo.js'
-import { type HwpUnit, parseLength, pt } from './model/units.js'
+import { type HwpUnit, parseLength, pt, toHalfHwpUnit } from './model/units.js'
 import type { Resources } from './resources.js'
 
 export type AlignName = 'left' | 'center' | 'right' | 'justify' | 'distribute' | 'division'
@@ -121,12 +121,14 @@ export function applyTextStyle(base: CharShape, style: TextStyle, resources: Res
   }
 
   if (style.font !== undefined) {
-    shape.fontIds = fillPerLang(shape.fontIds, resources.font(style.font))
+    const font = style.font
+    shape.fontIds = shape.fontIds.map((_, lang) => resources.font(font, lang)) as PerLang<number>
   }
   if (style.fonts) {
     for (const [name, family] of Object.entries(style.fonts)) {
       if (family === undefined) continue
-      shape.fontIds[LANG_INDEX[name as keyof typeof LANG_INDEX]] = resources.font(family)
+      const lang = LANG_INDEX[name as keyof typeof LANG_INDEX]
+      shape.fontIds[lang] = resources.font(family, lang)
     }
   }
   if (style.size !== undefined) {
@@ -148,7 +150,7 @@ export function applyTextStyle(base: CharShape, style: TextStyle, resources: Res
 
   if (style.underline !== undefined) {
     if (style.underline === false) {
-      delete shape.underline
+      shape.underline = { ...shape.underline, kind: UnderlineKind.None }
     } else {
       const spec = style.underline === true ? {} : style.underline
       shape.underline = {
@@ -161,11 +163,11 @@ export function applyTextStyle(base: CharShape, style: TextStyle, resources: Res
 
   if (style.strikeout !== undefined) {
     if (style.strikeout === false) {
-      delete shape.strikeout
+      shape.strikeout = { ...shape.strikeout, enabled: false }
     } else {
       const spec = style.strikeout === true ? {} : style.strikeout
       shape.strikeout = {
-        kind: StrikeoutKind.Continuous,
+        enabled: true,
         style: LineStyle.Solid,
         color: spec.color !== undefined ? parseColor(spec.color) : shape.textColor,
       }
@@ -174,9 +176,8 @@ export function applyTextStyle(base: CharShape, style: TextStyle, resources: Res
 
   if (style.shadow !== undefined) {
     shape.shadow = style.shadow
-      ? { kind: 1, color: 0x808080, offsetX: 10, offsetY: 10 }
-      : undefined
-    if (!style.shadow) delete shape.shadow
+      ? { kind: ShadowKind.Drop, color: parseColor(0x808080), offsetX: 10, offsetY: 10 }
+      : { ...shape.shadow, kind: ShadowKind.None }
   }
 
   if (style.color !== undefined) shape.textColor = parseColor(style.color)
@@ -227,19 +228,19 @@ export function applyParagraphStyle(base: ParaShape, style: ParagraphStyle): Par
     shape.lineSpacing = { kind: LineSpacingKind.Percent, value: style.lineHeight }
   }
   if (style.lineHeightFixed !== undefined) {
-    shape.lineSpacing = { kind: LineSpacingKind.Fixed, value: length(style.lineHeightFixed)! }
+    shape.lineSpacing = { kind: LineSpacingKind.Fixed, value: toHalfHwpUnit(length(style.lineHeightFixed)!) }
   }
 
   const before = length(style.spaceBefore)
-  if (before !== undefined) shape.marginTop = before
+  if (before !== undefined) shape.marginTop = toHalfHwpUnit(before)
   const after = length(style.spaceAfter)
-  if (after !== undefined) shape.marginBottom = after
+  if (after !== undefined) shape.marginBottom = toHalfHwpUnit(after)
   const left = length(style.marginLeft)
-  if (left !== undefined) shape.marginLeft = left
+  if (left !== undefined) shape.marginLeft = toHalfHwpUnit(left)
   const right = length(style.marginRight)
-  if (right !== undefined) shape.marginRight = right
+  if (right !== undefined) shape.marginRight = toHalfHwpUnit(right)
   const indent = length(style.indent)
-  if (indent !== undefined) shape.indent = indent
+  if (indent !== undefined) shape.indent = toHalfHwpUnit(indent)
 
   if (style.keepWithNext !== undefined) shape.keepWithNext = style.keepWithNext
   if (style.keepLines !== undefined) shape.keepLines = style.keepLines

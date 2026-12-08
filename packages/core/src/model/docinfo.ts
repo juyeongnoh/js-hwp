@@ -7,8 +7,8 @@
  * `Contents/header.xml` 안의 `<hh:charPr>`, `<hh:paraPr>` 등으로 나타난다.
  */
 
-import type { Rgb } from './color.js'
-import type { HwpUnit, SHwpUnit } from './units.js'
+import { rgb, type Rgb } from "./color.js";
+import type { HalfHwpUnit, HwpUnit } from "./units.js";
 
 /**
  * HWP는 글꼴을 문자 체계별로 해석한다. 글자 모양의 모든 언어별 배열이 이
@@ -24,20 +24,20 @@ export enum Lang {
   User = 6,
 }
 
-export const LANG_COUNT = 7
+export const LANG_COUNT = 7;
 export const LANG_NAMES = [
-  'hangul',
-  'latin',
-  'hanja',
-  'japanese',
-  'other',
-  'symbol',
-  'user',
-] as const
-export type LangName = (typeof LANG_NAMES)[number]
-
+  "hangul",
+  "latin",
+  "hanja",
+  "japanese",
+  "other",
+  "symbol",
+  "user",
+] as const;
+export type LangName = (typeof LANG_NAMES)[number];
+``;
 /** {@link Lang}마다 항목 하나씩, 7개짜리 튜플. */
-export type PerLang<T> = [T, T, T, T, T, T, T]
+export type PerLang<T> = [T, T, T, T, T, T, T];
 
 export const perLang = <T>(value: T): PerLang<T> => [
   value,
@@ -47,7 +47,7 @@ export const perLang = <T>(value: T): PerLang<T> => [
   value,
   value,
   value,
-]
+];
 
 // ---------------------------------------------------------------------------
 // 글꼴
@@ -61,35 +61,48 @@ export enum FontFamilyKind {
 
 /** HWPTAG_FACE_NAME이 담는 Panose-1 방식 분류. */
 export interface TypeInfo {
-  fontFamily: number
-  serifStyle: number
-  weight: number
-  proportion: number
-  contrast: number
-  strokeVariation: number
-  armStyle: number
-  letterform: number
-  midline: number
-  xHeight: number
+  fontFamily: number;
+  serifStyle: number;
+  weight: number;
+  proportion: number;
+  contrast: number;
+  strokeVariation: number;
+  armStyle: number;
+  letterform: number;
+  midline: number;
+  xHeight: number;
 }
 
 export interface FontFace {
   /** 저장된 그대로의 글꼴 이름. 예: `함초롬바탕`, `맑은 고딕`. */
-  name: string
+  name: string;
   /** 글꼴 종류 힌트. 현대 문서 대부분은 `Ttf`다. */
-  kind?: FontFamilyKind
+  kind?: FontFamilyKind;
   /** {@link name}을 쓸 수 없을 때 쓰는 글꼴. */
-  substituteFont?: { name: string; kind: FontFamilyKind }
+  substituteFont?: { name: string; kind: FontFamilyKind };
   /** 한글이 시각적 대체 글꼴을 고를 때 쓰는 Panose 계열 메트릭. */
-  typeInfo?: TypeInfo
+  typeInfo?: TypeInfo;
   /** "기본 글꼴" 메커니즘을 위한 기본 글꼴 이름. */
-  baseFont?: string
+  baseFont?: string;
+  /**
+   * 속성에서 모델이 해석하지 않는 비트(bit 0~4). 쓸 때 OR로 합친다. bit 5~7은 뒤따르는
+   * 필드가 있는지를 뜻하므로 여기 두지 않고 필드 유무로 정한다.
+   */
+  unknownBits?: number;
+  /** 알려진 필드 뒤의 바이트. 쓸 때 끝에 그대로 붙인다. */
+  trailing?: Uint8Array;
 }
 
 // ---------------------------------------------------------------------------
 // 테두리 / 채우기
 // ---------------------------------------------------------------------------
 
+/**
+ * 선 종류의 저장값. 실선 이후 값은 HWP 명세 표 25보다 1 크다.
+ * 명세에서 '선 없음 = 0'이 누락된 데 따른 차이로 추정한다.
+ * 실제 macOS 한글에서 0~13을 확인했다. 14~17의 3D 계열은 같은 차이를 적용한
+ * 값이며, 해당 환경에서는 표시되지 않아 시각적으로 검증하지 못했다.
+ */
 export enum LineStyle {
   None = 0,
   Solid = 1,
@@ -103,6 +116,18 @@ export enum LineStyle {
   SlimThick = 9,
   ThickSlim = 10,
   SlimThickSlim = 11,
+  /** 물결. */
+  Wave = 12,
+  /** 물결 2중선. */
+  DoubleWave = 13,
+  /** 두꺼운 3D. */
+  Thick3D = 14,
+  /** 두꺼운 3D (광원 반대). */
+  ThickReverse3D = 15,
+  /** 3D 단선. */
+  ThreeD = 16,
+  /** 3D 단선 (광원 반대). */
+  Reverse3D = 17,
 }
 
 /** HWP가 지원하는 테두리 굵기. 밀리미터 단위이고 열거형 인덱스로 표현한다. */
@@ -126,24 +151,21 @@ export enum LineWidth {
 }
 
 export interface BorderLine {
-  style: LineStyle
-  width: LineWidth
-  color: Rgb
+  style: LineStyle;
+  width: LineWidth;
+  color: Rgb;
 }
 
 export const NO_BORDER: BorderLine = {
   style: LineStyle.None,
   width: LineWidth.W0_1mm,
-  color: 0x000000,
-}
+  color: rgb(0, 0, 0),
+};
 
-export enum FillKind {
-  None = 0,
-  Color = 1,
-  Gradient = 2,
-  Image = 3,
-}
-
+/**
+ * 명세 표 29는 1부터 매기지만 실제 값은 0부터다. 한글 파일의 값을 0~6으로 바꿔
+ * 렌더링해 확인했다(6은 무늬 없음). 없음은 -1로 저장된다.
+ */
 export enum HatchStyle {
   None = -1,
   Horizontal = 0,
@@ -155,104 +177,191 @@ export enum HatchStyle {
 }
 
 export interface ColorFill {
-  kind: FillKind.Color
-  background: Rgb
-  /** 배경 위에 그려지는 해치 무늬. 있을 때만. */
-  pattern?: { style: HatchStyle; color: Rgb }
-  /** 0-100. 최신 한글이 적용하는 알파. */
-  alpha?: number
+  background: Rgb;
+  /**
+   * 배경 위에 그려지는 해치 무늬. 무늬가 없으면 style이 {@link HatchStyle.None}이다.
+   * 그때도 한글은 무늬 색을 파일에 기록하고 나중에 무늬를 고르면 다시 쓰므로
+   * color를 버리지 않는다.
+   */
+  pattern: { style: HatchStyle; color: Rgb };
+  /**
+   * 투명도 0~255. 0은 불투명, 255는 완전히 투명하다(보통의 alpha와 방향이 반대다). 채우기 정보 끝에
+   * 켜진 종류마다 붙는 1바이트로, 블록과 같은 순서(단색, 그러데이션, 그림)로 각 종류에 적용된다.
+   * 한글 2024 그리기 개체 "채우기" 탭의 투명도 칸이고 % × 255로 저장한다(30% → 77, 200 → 78%).
+   * 화면에 적용되는 곳은 그리기 개체 채우기뿐이다. 셀·문단·쪽·글자 배경 대화상자에는 이 칸이 없고,
+   * 값이 있어도 그리지 않지만 다시 저장할 때 보존한다(정정 92, E41, `experiments/fill-alpha`). HWPX의 `alpha`다. 없으면 0으로 쓴다.
+   */
+  transparency?: number;
 }
 
 export enum GradientKind {
+  /** 줄무늬형 */
   Linear = 1,
+  /** 원형 */
   Radial = 2,
+  /** 원뿔형 */
   Conical = 3,
+  /** 사각형 */
   Square = 4,
 }
 
 export interface GradientFill {
-  kind: FillKind.Gradient
-  type: GradientKind
-  /** 도 단위, 0-360. */
-  angle: number
+  type: GradientKind;
+  /** 도 단위, 0-359. */
+  angle: number;
   /** 중심. 각 축에서 0-100. */
-  centerX: number
-  centerY: number
+  centerX: number;
+  centerY: number;
   /** 번짐/단계 수, 0-100. */
-  step: number
-  colors: Rgb[]
+  step: number;
+  colors: Rgb[];
   /** 각 색 정지점의 위치, 0-100. 균등 분포면 생략한다. */
-  stops?: number[]
-  alpha?: number
+  stops?: number[];
+  /** 번짐 정도의 중심, 0-100. HWP의 추가 채우기 속성에 담긴다. */
+  stepCenter?: number;
+  /** {@link ColorFill.transparency} 참조. */
+  transparency?: number;
 }
 
 export enum ImageFillMode {
+  /** 0 바둑판식으로-모두 */
   Tile = 0,
+  /** 1 바둑판식으로-가로/위 */
   TileHorizontalTop = 1,
+  /** 2 바둑판식으로-가로/아래 */
   TileHorizontalBottom = 2,
+  /** 3 바둑판식으로-세로/왼쪽 */
   TileVerticalLeft = 3,
+  /** 4 바둑판식으로-세로/오른쪽 */
   TileVerticalRight = 4,
+  /** 5 크기에 맞추어 */
   Total = 5,
+  /** 6 가운데로 */
   Center = 6,
+  /** 7 가운데 위로 */
   CenterTop = 7,
+  /** 8 가운데 아래로 */
   CenterBottom = 8,
+  /** 9 왼쪽 가운데로 */
   LeftCenter = 9,
+  /** 10 왼쪽 위로 */
   LeftTop = 10,
+  /** 11 왼쪽 아래로 */
   LeftBottom = 11,
+  /** 12 오른쪽 가운데로 */
   RightCenter = 12,
+  /** 13 오른쪽 위로 */
   RightTop = 13,
+  /** 14 오른쪽 아래로 */
   RightBottom = 14,
+  /** 15 NONE(한컴오피스 한글에서는 "원래크기에 비례하여"라고 표기됨) */
   None = 15,
 }
 
 export enum ImageEffect {
+  /** 효과 없음 */
   RealPicture = 0,
+  /** 회색조 */
   GrayScale = 1,
+  /** 흑백 */
   BlackWhite = 2,
+  /** 미확인 (macos용 한컴오피스 한글 내 드롭다운에서 확인되지 않음) */
   Pattern8x8 = 3,
 }
 
 export interface ImageFill {
-  kind: FillKind.Image
-  mode: ImageFillMode
-  effect?: ImageEffect
-  /** {@link HwpDocument.binData}의 인덱스. */
-  binDataId: number
-  brightness?: number
-  contrast?: number
-  alpha?: number
+  mode: ImageFillMode;
+  effect?: ImageEffect;
+  /** {@link HwpDocument.binData}의 인덱스. 파일의 BinItem ID는 1부터라 1을 뺀 값이다. */
+  binDataId: number;
+  brightness?: number;
+  contrast?: number;
+  /** {@link ColorFill.transparency} 참조. */
+  transparency?: number;
 }
 
-export interface NoFill {
-  kind: FillKind.None
+/**
+ * 채우기 정보(표 28). 종류 값은 비트 플래그(단색 1, 그림 2, 그러데이션 4)이고, 있는 블록으로
+ * 정한다. 블록은 단색, 그러데이션, 그림 순으로 저장된다.
+ *
+ * Windows용 한글 2024의 셀 배경·그리기 개체 채우기 대화상자는 색 채우기 없음·색·그러데이션 중
+ * 하나와 그림(체크박스)을 함께 고를 수 있어 단색 + 그림, 그러데이션 + 그림을 저장한다. 대화상자로
+ * 만들 수 없는 단색 + 그러데이션도 열고 다시 저장할 때 그대로 둔다(정정 92, E40,
+ * `experiments/fill-multi-kind-priority/windows-2024`). 그릴 때는 그림 > 그러데이션 > 단색 순으로
+ * 하나가 보였다(macOS 한글). macOS 한글 대화상자는 셋 중 하나만 고른다.
+ */
+export interface Fill {
+  /** bit 0. */
+  color?: ColorFill;
+  /** bit 2. */
+  gradient?: GradientFill;
+  /** bit 1. */
+  image?: ImageFill;
+  /**
+   * 추가 채우기 속성에서 모델이 해석하지 않은 바이트. 그러데이션이면 번짐 중심 1바이트 뒤, 아니면
+   * 전부다. 한글은 쓰지 않는다. 그대로 붙인다.
+   */
+  extraProperties?: Uint8Array;
 }
 
-export type Fill = NoFill | ColorFill | GradientFill | ImageFill
-
-export const NO_FILL: NoFill = { kind: FillKind.None }
-
-export enum DiagonalKind {
-  None = 0,
-  Slash = 1,
-  BackSlash = 2,
-  Cross = 3,
-}
+/** 채우기 없음. 종류 0과 추가 속성 길이 0만 쓴다. */
+export const NO_FILL: Readonly<Fill> = Object.freeze({});
 
 /**
  * 테두리와 채우기의 쌍. 셀, 문단, 쪽, 도형이 전부 인덱스로 이것을 참조한다.
  */
 export interface BorderFill {
-  left: BorderLine
-  right: BorderLine
-  top: BorderLine
-  bottom: BorderLine
-  diagonal?: { kind: DiagonalKind; line: BorderLine }
-  fill: Fill
+  left: BorderLine;
+  right: BorderLine;
+  top: BorderLine;
+  bottom: BorderLine;
+  /**
+   * 대각선의 선 종류·굵기·색. 명세 표 27은 종류를 Slash/BackSlash/CrookedSlash로
+   * 적지만, 실제 값은 네 방향과 같은 LineStyle이다(빈 문서 1=실선, 점선으로 바꾸면 3).
+   * 방향과 꺾임은 slashShape/backSlashShape 등 속성 비트가 정한다.
+   */
+  diagonal?: BorderLine;
+  fill?: Fill;
   /** 3D 테두리 효과. */
-  threeD?: boolean
-  shadow?: boolean
-  /** 슬래시/백슬래시와 만나는 자리에서 테두리를 끊는다. */
-  breakCellSeparateLine?: boolean
+  threeD?: boolean;
+  shadow?: boolean;
+  /**
+   * Slash 대각선 모양 (HWP 표 24, bit 2~4).
+   * 시계 방향으로 각각의 대각선 유무를 나타낸다.
+   * - 0b000 (0): 없음.
+   * - 0b010 (2): slash.
+   * - 0b011 (3): 왼쪽 위 → 아래쪽 변.
+   * - 0b110 (6): 왼쪽 위 → 오른쪽 변.
+   * - 0b111 (7): 왼쪽 위 → 아래쪽 변 및 오른쪽 변.
+   */
+  slashShape?: number;
+  /**
+   * BackSlash 대각선 모양 (HWP 표 24, bit 5~7).
+   * 반시계 방향으로 각각의 대각선 유무를 나타낸다.
+   * - 0b000 (0): 없음.
+   * - 0b010 (2): back slash.
+   * - 0b011 (3): 오른쪽 위 → 아래쪽 변.
+   * - 0b110 (6): 오른쪽 위 → 왼쪽 변.
+   * - 0b111 (7): 오른쪽 위 → 아래쪽 변 및 왼쪽 변.
+   */
+  backSlashShape?: number;
+  /** Slash 꺾은선 유무 (bit 8). macOS 한글의 통제 실험에서 확인했다. */
+  slashCrooked?: boolean;
+  /** BackSlash 꺾은선 유무 (bit 9). macOS 한글의 통제 실험에서 확인했다. */
+  backSlashCrooked?: boolean;
+  /**
+   * 명세 표 24에서 BackSlash 꺾은선으로 정의한 bit 10.
+   * 실제 역할은 미확인이다. 실측한 bit 9와 합치지 않고 별도로 읽고 쓴다.
+   */
+  backSlashCrookedSpec?: boolean;
+  /** Slash 모양 180도 회전 여부 (bit 11). */
+  slashRotated?: boolean;
+  /** BackSlash 모양 180도 회전 여부 (bit 12). */
+  backSlashRotated?: boolean;
+  /** 중심선 유무 (HWP bit 13). */
+  centerLine?: boolean;
+  /** 자동으로 나뉜 표의 경계선 설정. HWPX 속성이며 HWP bit 4와 무관하다. */
+  breakCellSeparateLine?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -262,13 +371,8 @@ export interface BorderFill {
 export enum UnderlineKind {
   None = 0,
   Bottom = 1,
-  Center = 2,
+  Center = 2, // 명세 상 존재하지 않으나, 실제로 이 값을 넣으면 가운데에 줄이 생김. 한컴오피스 한글에서 이 옵션 적용하는 경로 존재하지 않음.
   Top = 3,
-}
-
-export enum StrikeoutKind {
-  None = 0,
-  Continuous = 1,
 }
 
 export enum OutlineKind {
@@ -289,16 +393,20 @@ export enum ShadowKind {
 
 export enum EmphasisMark {
   None = 0,
-  Dot = 1,
-  Ring = 2,
-  Tilde = 3,
-  Caron = 4,
+  DotAbove = 1,
+  RingAbove = 2,
+  /** 모양은 ˇ. HWPX 이름은 `TILDE`다. */
+  Caron = 3,
+  /** 모양은 ˜. HWPX 이름은 `CARON`이다. */
+  Tilde = 4,
   Side = 5,
   Colon = 6,
-  DoubleDot = 7,
-  Hollow = 8,
-  BlackHeart = 9,
-  Circle = 10,
+  GraveAccent = 7,
+  AcuteAccent = 8,
+  Circumflex = 9,
+  Macron = 10,
+  HookAbove = 11,
+  DotBelow = 12,
 }
 
 /**
@@ -306,39 +414,42 @@ export enum EmphasisMark {
  * 참조한다.
  */
 export interface CharShape {
-  /** 언어별 글꼴 인덱스. {@link HwpDocument.fonts}를 가리킨다. */
-  fontIds: PerLang<number>
+  /** 언어별 글꼴 인덱스. `fontIds[언어]`는 {@link HwpDocument.fonts}`[언어]`를 가리킨다. */
+  fontIds: PerLang<number>;
   /** 장평, 퍼센트 (50-200). */
-  ratios: PerLang<number>
+  ratios: PerLang<number>;
   /** 자간, 퍼센트 (-50..50). */
-  spacings: PerLang<number>
+  spacings: PerLang<number>;
   /** 상대 크기, 퍼센트 (10-250). */
-  relSizes: PerLang<number>
+  relSizes: PerLang<number>;
   /** 기준선 오프셋, 퍼센트 (-100..100). */
-  offsets: PerLang<number>
+  offsets: PerLang<number>;
 
-  /** HWPUNIT 기준 크기. 11pt 글꼴이면 `pt(11)`을 쓴다. */
-  height: HwpUnit
+  /** HWPUNIT 기준 크기. 11pt 글꼴이면 `pt(11)`을 쓴다. 파싱 결과는 pt * 1000 */
+  height: HwpUnit;
 
-  bold?: boolean
-  italic?: boolean
-  underline?: { kind: UnderlineKind; style: LineStyle; color: Rgb }
-  strikeout?: { kind: StrikeoutKind; style: LineStyle; color: Rgb }
-  outline?: OutlineKind
-  shadow?: { kind: ShadowKind; color: Rgb; offsetX: number; offsetY: number }
-  emboss?: boolean
-  engrave?: boolean
-  superscript?: boolean
-  subscript?: boolean
-  emphasis?: EmphasisMark
+  bold?: boolean;
+  italic?: boolean;
+  /** `kind`가 `None`이어도 파일의 선 모양과 색을 담는다. */
+  underline: { kind: UnderlineKind; style: LineStyle; color: Rgb };
+  /** 꺼져 있어도 파일의 선 모양과 색을 담는다. */
+  strikeout: { enabled: boolean; style: LineStyle; color: Rgb };
+  outline: OutlineKind;
+  /** `kind`가 `None`이어도 파일의 색과 간격을 담는다. */
+  shadow: { kind: ShadowKind; color: Rgb; offsetX: number; offsetY: number };
+  emboss?: boolean;
+  engrave?: boolean;
+  superscript?: boolean;
+  subscript?: boolean;
+  emphasis: EmphasisMark;
   /** 한글과 라틴 문자 사이의 공백 압축을 적용한다. */
-  useFontSpace?: boolean
-  useKerning?: boolean
+  useFontSpace?: boolean;
+  useKerning?: boolean;
 
-  textColor: Rgb
-  shadeColor: Rgb
+  textColor: Rgb;
+  shadeColor: Rgb;
   /** 테두리를 두른 글자를 위한 {@link HwpDocument.borderFills} 인덱스. */
-  borderFillId?: number
+  borderFillId?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -364,11 +475,11 @@ export enum VerticalAlign {
 export enum LineSpacingKind {
   /** 줄의 자연 높이에 대한 퍼센트 (HWP 기본값. 보통 160). */
   Percent = 0,
-  /** HWPUNIT 고정 높이. */
+  /** 고정 높이. */
   Fixed = 1,
   /** 자연 높이에 고정값을 더한 것. */
   BetweenLines = 2,
-  /** 퍼센트. 줄 상자가 아니라 글꼴의 em 상자를 기준으로 잰다. */
+  /** 최소 높이. 5.0.2.5 미만용 옛 칸에는 없어서 한글은 옛 칸에 Percent 100을 쓴다(정오표 E20). */
   AtLeast = 3,
 }
 
@@ -391,60 +502,82 @@ export enum HeadingKind {
 }
 
 export interface ParagraphBorder {
-  /** {@link HwpDocument.borderFills}의 인덱스. */
-  borderFillId: number
-  offsetLeft: HwpUnit
-  offsetRight: HwpUnit
-  offsetTop: HwpUnit
-  offsetBottom: HwpUnit
+  /** {@link HwpDocument.borderFills}의 인덱스. 없으면 참조하지 않는다. */
+  borderFillId?: number;
+  offsetLeft: HwpUnit;
+  offsetRight: HwpUnit;
+  offsetTop: HwpUnit;
+  offsetBottom: HwpUnit;
   /** 연속된 문단들의 테두리를 하나의 상자로 그린다. */
-  connect?: boolean
+  connect?: boolean;
   /** 그릴 때 문단 여백을 무시한다. */
-  ignoreMargin?: boolean
+  ignoreMargin?: boolean;
 }
 
 export interface ParaShape {
-  align: Align
-  /** 왼쪽 들여쓰기, HWPUNIT. */
-  marginLeft: SHwpUnit
-  marginRight: SHwpUnit
+  align: Align;
+  /** 왼쪽 여백. HWPUNIT이 아니라 그 절반 단위다. */
+  marginLeft: HalfHwpUnit;
+  marginRight: HalfHwpUnit;
   /** 첫 줄 들여쓰기. 음수면 내어쓰기가 된다. */
-  indent: SHwpUnit
-  marginTop: SHwpUnit
-  marginBottom: SHwpUnit
+  indent: HalfHwpUnit;
+  /** 문단 간격 위. */
+  marginTop: HalfHwpUnit;
+  marginBottom: HalfHwpUnit;
+  /** 줄 간격. 값은 Percent면 %, 나머지는 {@link HalfHwpUnit}이다(정오표 E20). */
+  lineSpacing: { kind: LineSpacingKind; value: number };
 
-  lineSpacing: { kind: LineSpacingKind; value: number }
-
-  lineBreakLatin?: LineBreakLatin
-  lineBreakHangul?: LineBreakHangul
+  lineBreakLatin?: LineBreakLatin;
+  lineBreakHangul?: LineBreakHangul;
 
   /** {@link HwpDocument.tabDefs}의 인덱스. */
-  tabDefId?: number
-  /** {@link headingKind}에 따라 번호 매기기 또는 글머리표의 인덱스. */
-  headingKind?: HeadingKind
-  headingId?: number
-  headingLevel?: number
+  tabDefId?: number;
+  headingKind?: HeadingKind;
+  /** {@link headingKind}에 따라 {@link HwpDocument.numberings} 또는 {@link HwpDocument.bullets}의 인덱스. */
+  headingId?: number;
+  /** 0부터 센 문단 수준. 한글은 0~9(1~10수준)를 쓴다. */
+  headingLevel?: number;
 
-  border?: ParagraphBorder
+  border?: ParagraphBorder;
 
   /** 이 문단을 다음 문단과 같은 쪽에 유지한다. */
-  keepWithNext?: boolean
+  keepWithNext?: boolean;
   /** 이 문단을 쪽 경계로 절대 나누지 않는다. */
-  keepLines?: boolean
+  keepLines?: boolean;
   /** 이 문단 앞에서 쪽 나눔을 강제한다. */
-  pageBreakBefore?: boolean
-  /** 쪽 경계에 홀로 남는 첫 줄/끝 줄을 막는다. */
-  widowOrphan?: boolean
+  pageBreakBefore?: boolean;
+  /** 외톨이줄 보호 */
+  widowOrphan?: boolean;
   /** 텍스트를 문서 격자에 맞춘다. */
-  snapToGrid?: boolean
-  /** 조금 긴 마지막 줄을 앞 줄로 밀어 넣는다. */
-  condense?: number
-  verticalAlign?: VerticalAlign
+  snapToGrid?: boolean;
+  /**
+   * 공백 최소값(%). 한글 대화상자 값 25~100이다. 없으면 100.
+   * 파일에는 100에서 뺀 값으로 저장된다(정오표 E21).
+   */
+  condense?: number;
+  verticalAlign?: VerticalAlign;
   /** 계산된 줄 높이 대신 글꼴 자체의 줄 높이를 쓴다. */
-  fontLineHeight?: boolean
+  fontLineHeight?: boolean;
   /** 한글과 라틴 문자 / 숫자 사이의 자동 자간 조절을 끈다. */
-  autoSpaceLatin?: boolean
-  autoSpaceNumber?: boolean
+  autoSpaceLatin?: boolean;
+  autoSpaceNumber?: boolean;
+  /** 한 줄로 입력. 파일의 속성 2 bit 0~1이 1이면 켬, 0이면 끔이다(정오표 정정 46). */
+  singleLine?: boolean;
+
+  /**
+   * 원본 레코드 형식. 46은 5.0.2.5의 46B(속성 3과 새 줄 간격 없음, 줄 간격 종류는
+   * 속성 1 bit 0-1), 54는 5.0.4~5.0.5의 54B다. 둘 다 문단 수준을 7수준까지만 담는다.
+   * 없으면 한글 5.1 형식(54B + 문단 수준 4B)으로 쓴다.
+   */
+  recordLayout?: 46 | 54;
+  /** 속성 1·2·3에서 모델이 해석하지 않는 비트. 쓸 때 OR로 합친다. */
+  unknownBits1?: number;
+  unknownBits2?: number;
+  unknownBits3?: number;
+  /**
+   * 알려진 필드 뒤의 바이트. 쓸 때 끝에 그대로 붙인다. 실물에서는 본 적 없다.
+   */
+  trailing?: Uint8Array;
 }
 
 // ---------------------------------------------------------------------------
@@ -459,17 +592,17 @@ export enum TabKind {
 }
 
 export interface TabStop {
-  position: HwpUnit
-  kind: TabKind
-  fillStyle: LineStyle
+  position: HwpUnit;
+  kind: TabKind;
+  fillStyle: LineStyle;
 }
 
 export interface TabDef {
-  /** 문단의 왼쪽 들여쓰기 위치에 자동 탭 정지. */
-  autoTabLeft?: boolean
-  /** 문단의 오른쪽 들여쓰기 위치에 자동 탭 정지. */
-  autoTabRight?: boolean
-  stops: TabStop[]
+  /** bit 0: 문단 왼쪽 끝 자동 탭(내어쓰기용 자동 탭) 유무 */
+  autoTabLeft?: boolean;
+  /** bit 1: 문단 오른쪽 끝 자동 탭 유무 */
+  autoTabRight?: boolean;
+  stops: TabStop[];
 }
 
 // ---------------------------------------------------------------------------
@@ -477,58 +610,113 @@ export interface TabDef {
 // ---------------------------------------------------------------------------
 
 export enum NumberFormat {
+  /** 0: 1, 2, 3 */
   Digit = 0,
+  /** 1: 동그라미 쳐진 1, 2, 3 */
   CircledDigit = 1,
+  /** 2. I, II, III */
   RomanUpper = 2,
+  /** 3: i, ii, iii */
   RomanLower = 3,
+  /** 4. A, B, C */
   LatinUpper = 4,
+  /** 5. a, b, c */
   LatinLower = 5,
+  /** 6. 동그라미 쳐진 A, B, C */
   CircledLatinUpper = 6,
+  /** 7. 동그라미 쳐진 a, b, c */
   CircledLatinLower = 7,
+  /** 8: 가, 나, 다 */
   HangulSyllable = 8,
+  /** 9: 동그라미 쳐진 가, 나, 다 */
   CircledHangulSyllable = 9,
+  /** 10: ㄱ, ㄴ, ㄷ */
   HangulJamo = 10,
+  /** 11: 동그라미 쳐진 ㄱ, ㄴ, ㄷ */
   CircledHangulJamo = 11,
+  /** 12: 일, 이, 삼 */
   HangulPhonetic = 12,
+  /** 13: 一, 二, 三 */
   Ideograph = 13,
+  /** 14: 동그라미 쳐진 一, 二, 三 */
   CircledIdeograph = 14,
-  DecagonCircle = 15,
-  DecagonCircleHanja = 16,
+  /** 15: 갑, 을, 병 */
+  HeavenlyStemHangul = 15,
+  /** 16: 甲, 乙, 丙 */
+  HeavenlyStemHanja = 16,
+  /** 0x80: *, †, ‡, § 네 문자를 차례로 반복. 8비트 필드(각주/미주 모양 등)에만 들어간다. */
   Symbol = 0x80,
+  /** 0x81: 사용자 지정 문자 하나를 반복. 8비트 필드(각주/미주 모양 등)에만 들어간다. */
   UserChar = 0x81,
 }
 
+/**
+ * 문단 번호(표 40·41)에 쓸 수 있는 번호 모양. 문단 머리 정보 속성의 bit 5~9(5비트)에 저장하므로
+ * 0x80·0x81은 들어가지 않는다. 파일에서 읽은 17~31은 원본 비트 보존을 위해 그대로 둔다.
+ */
+export type ParagraphNumberFormat = Exclude<
+  NumberFormat,
+  NumberFormat.Symbol | NumberFormat.UserChar
+>;
+
 /** 번호 정의의 개요 수준 하나. */
+/** 문단 머리의 정렬(표 40). 값의 뜻이 문단 모양의 {@link Align}과 다르다. */
+export enum HeadAlign {
+  Left = 0,
+  Center = 1,
+  Right = 2,
+}
+
 export interface NumberingLevel {
   /** 예: `^1.` — `^1`..`^7`이 해당 수준의 카운터를 끼워 넣는다. */
-  format: string
-  numberFormat: NumberFormat
-  align: Align
-  /** 번호에서 텍스트까지의 거리. 비율(퍼센트) 또는 폭. */
-  widthAdjust: number
-  /** 번호 뒤에서 텍스트가 들여쓰기되는 거리. */
-  distance: number
-  /** {@link distance}를 번호 폭에 대한 퍼센트로 취급한다. */
-  distanceIsRatio?: boolean
-  /** 상위 수준의 번호를 포함한다. 예: `1.2.3`. */
-  includeUpperLevels?: boolean
-  /** 이 수준에서 번호를 다시 시작한다. */
-  startNumber?: number
-  charShapeId?: number
+  format: string;
+  /**
+   * 번호 모양(속성 bit 5~9). 한글이 고르는 값은 0~16이다. 0x80·0x81은 5비트에 들어가지 않아
+   * 타입에서 뺐고, 쓸 때 0~31 밖의 값은 오류로 막는다.
+   */
+  numberFormat: ParagraphNumberFormat;
+  align: HeadAlign;
+  /** 너비 보정값(명세 표 39). HWPUNIT이다. */
+  widthAdjust: number;
+  /** 본문과의 거리(명세 표 39) */
+  distance: number;
+  /** 자동 내어 쓰기(명세 표 40 bit 3). */
+  autoIndent?: boolean;
+  /**
+   * {@link distance}의 종류(명세 표 40 bit 4). false면 글자 크기에 대한 상대 비율(%),
+   * true면 HWPUNIT 값이다. 한글 UI의 "본문과의 간격"에서 길이 단위를 고르면 true가 된다.
+   * 고른 단위(mm, pt 등)는 파일에 저장되지 않는다.
+   */
+  distanceIsValue?: boolean;
+  /** 번호 너비를 실제 인스턴스 문자열의 너비에 따른다(명세 표 40 bit 2). 한글 UI의 "번호 너비를 자릿수에 맞춤". */
+  useInstanceWidth?: boolean;
+  /** 수준별 시작번호(명세 표 38, 5.0.2.5 이상). 없으면 1. */
+  startNumber?: number;
+  charShapeId?: number;
 }
 
 export interface Numbering {
-  levels: NumberingLevel[]
-  startNumber?: number
+  /** 1~10수준. 8~10수준은 5.1.0.0 이상의 확장 수준이다. 비어 있는 수준은 쓸 때 기본값을 채운다. */
+  levels: NumberingLevel[];
+  /**
+   * 레코드에 하나 있는 시작 번호 UINT16(명세 표 38). 한글은 1수준 번호를 표시할 때 이 값이
+   * 아니라 `levels[0].startNumber`를 쓴다. 뜻은 미확인이며 왕복 보존용이다.
+   */
+  startNumber?: number;
 }
 
 export interface Bullet {
   /** 글머리표 문자 자체. 예: `•`. */
-  char: string
+  char: string;
   /** {@link char} 대신 이미지를 쓴다. */
-  image?: { binDataId: number; brightness?: number; contrast?: number; effect?: ImageEffect }
-  checkedChar?: string
-  level: NumberingLevel
+  image?: {
+    binDataId: number;
+    brightness?: number;
+    contrast?: number;
+    effect?: ImageEffect;
+  };
+  checkedChar?: string;
+  level: NumberingLevel;
 }
 
 // ---------------------------------------------------------------------------
@@ -541,44 +729,66 @@ export enum StyleKind {
 }
 
 export interface Style {
-  name: string
-  englishName: string
-  kind: StyleKind
+  name: string;
+  englishName: string;
+  kind: StyleKind;
   /** {@link HwpDocument.paraShapes}의 인덱스. */
-  paraShapeId: number
+  paraShapeId: number;
   /** {@link HwpDocument.charShapes}의 인덱스. */
-  charShapeId: number
+  charShapeId: number;
   /** 끝에서 엔터를 눌러 만들어지는 문단에 적용되는 스타일. */
-  nextStyleId: number
+  nextStyleId: number;
   /** LCID. 예: ko-KR은 1042. */
-  langId?: number
-  lockForm?: boolean
+  langId?: number;
+  /**
+   * 속성에서 모델이 해석하지 않는 비트. 쓸 때 OR로 합친다. 스타일 종류 칸(bit 0~2)이 0·1이
+   * 아니면 그 값도 여기 있고, 그 칸을 그대로 쓴다(kind는 Paragraph).
+   */
+  unknownBits?: number;
+  /**
+   * 글자 모양 아이디 뒤의 바이트(정오표 정정 49). 실물은 모두 0 두 바이트였다. 쓸 때 끝에 그대로
+   * 붙이고, 없으면 한글처럼 0 두 바이트를 쓴다.
+   */
+  trailing?: Uint8Array;
 }
 
 // ---------------------------------------------------------------------------
 // 바이너리 데이터 (이미지, OLE, 임베드 글꼴)
 // ---------------------------------------------------------------------------
 
-export enum BinDataKind {
-  /** 파일 안 `BinData/` 아래에 저장된다. */
-  Embedding = 0,
+/**
+ * BIN_DATA 속성 bit 0~3(표 17). 명세대로 0이 LINK, 1이 EMBEDDING이다. 한글 2024가 넣은 그림은 속성
+ * `0x0021`(EMBEDDING, 압축 안 함)이다(`experiments/shape-picture/default.hwp`).
+ */
+export enum BinDataType {
   /** 외부 경로로 참조한다. */
-  Link = 1,
-  /** 파일 안에 OLE 저장소로 저장된다. */
+  Link = 0,
+  /** 파일 안 `BinData/` 아래에 저장된다. */
+  Embedding = 1,
+  /** 파일 안에 OLE 저장소로 저장된다. 스트림 내용은 Compound File이다. 한글 2024가 넣은 OLE는 속성 `0x0002`다. */
   Storage = 2,
 }
 
+export enum BinDataCompression {
+  Default = 0,
+  Compressed = 1,
+  Uncompressed = 2,
+}
+
 export interface BinDataItem {
-  kind: BinDataKind
-  /** 점을 뺀 파일 확장자. 예: `png`, `jpg`, `ole`. */
-  extension: string
-  /** {@link BinDataKind.Embedding}과 `Storage`일 때 존재한다. */
-  data?: Uint8Array
-  /** {@link BinDataKind.Link}일 때 존재한다. */
-  absolutePath?: string
-  relativePath?: string
+  type: BinDataType;
+  /**
+   * 점을 뺀 파일 확장자. 예: `png`, `jpg`. {@link BinDataType.Embedding}일 때 존재한다. 명세에 없지만 한글은
+   * {@link BinDataType.Storage}(OLE)에도 `OLE`를 쓴다(정정 122). STORAGE 레코드에 없으면 없다.
+   */
+  extension?: string;
+  /** {@link BinDataType.Embedding}과 {@link BinDataType.Storage}일 때 존재한다. */
+  data?: Uint8Array;
+  /** {@link BinDataType.Link}일 때 존재한다. */
+  absolutePath?: string;
+  relativePath?: string;
   /** 페이로드가 컨테이너 안에서 deflate 압축돼 있으면 true. */
-  compressed?: boolean
+  compressed?: boolean;
   /** HWPX가 쓰는 안정적인 id(`binaryItemIDRef`). HWP 5를 쓸 때는 유도한다. */
-  id?: string
+  id?: string;
 }

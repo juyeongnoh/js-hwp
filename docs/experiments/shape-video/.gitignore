@@ -1,0 +1,6 @@
+# 영상 파일과 영상을 통째로 품은 HWP는 레포에 넣지 않는다. README의 "영상 받기"와 "재현"대로 만든다.
+*.mp4
+local-embed.hwp
+# YouTube에서 받은 썸네일(BinData와 미리보기)이 든 파일도 넣지 않는다. README의 "썸네일 바꾸기"대로 만든다.
+web-youtube-original.hwp
+web-youtube-patched.hwp
